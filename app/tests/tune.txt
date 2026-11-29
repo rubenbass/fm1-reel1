@@ -1,0 +1,48 @@
+# TRACKS' K3: ALGO's K3 switches it to TUNE (semitones, each track's); GLOBAL's PITCH page K4 KEYS TO: the keys' pitch
+# to tracks 2..4 too. In TAPE a pitch is a speed: track 2 at TUNE +12 goes through its splice twice as fast as track 1;
+# then TUNE 0 and KEYS TO "1 2": a key 7 semitones up moves both, together again
+#   app/build/host/reel_host app/tests/tune.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 1500
+tap REC
+usbplay stop
+wait 30
+tap SEQ
+turn K1 -5
+turn SELECT 1
+turn K1 -5
+turn ALGO -9
+tap EDIT
+turn ALGO 9
+tap EDIT
+wait 30
+turn K3 12
+wait 30
+expect tune2 12
+shot tune.png
+tap PLAY
+wait 300
+expect t1pos 23
+expect t2pos 47
+wait 300
+expect t1pos 43
+expect t2pos 86
+turn K3 -12
+tap GLO
+turn PRESET 9
+turn K4 2
+wait 30
+expect keys_to 3
+tap ARP
+key 14 down
+key 14 up
+tap SEQ
+tap PLAY
+wait 100
+tap PLAY
+wait 500
+expect play_note 7
+expect t1pos 55
+expect t2pos 55

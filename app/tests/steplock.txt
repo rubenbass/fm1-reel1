@@ -1,0 +1,25 @@
+# a sequence step with its own envelope: step 2 (a 4 s attack) fades in, step 1 does not; the output written
+wait 600
+usbplay tone 220
+tap REC
+wait 1500
+tap REC
+usbplay stop
+wait 30
+tap SEQ
+key 0 down
+key 0 up
+key 0 down
+key 0 up
+turn K3 -2
+turn K4 3
+turn ALGO 1
+tap ENV
+turn K1 100
+tap HOME
+wait 30
+wav steplock.wav
+tap PLAY
+wait 2000
+tap PLAY
+wavstop

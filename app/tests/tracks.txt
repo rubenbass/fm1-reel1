@@ -1,0 +1,81 @@
+# TRACKS: four playheads. Tracks 1 and 2 the same four steps (1/8 at 120 BPM); track 2 +5.00 % drift: a step ahead
+# every 20 steps (5 s), Reich's phasing; SYNC ALL: together again. Track 3 HOLD: its splice on and on
+#   app/build/host/reel_host app/tests/tracks.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 400
+tap REC
+usbplay tone 330
+tap REC
+wait 400
+tap REC
+usbplay tone 440
+tap REC
+wait 400
+tap REC
+usbplay tone 550
+tap REC
+wait 400
+tap REC
+usbplay stop
+wait 30
+expect splices 4
+# track 1: SEQ, 1/8; track 2: on, SEQ, 1/8, +5.00 %
+tap SEQ
+wait 30
+expect page 20
+turn K1 1
+wait 30
+turn PRESET 1
+turn K3 -9
+turn K3 2
+wait 30
+turn PRESET -1
+turn SELECT 1
+wait 30
+expect page 20
+turn ALGO -9
+tap EDIT
+turn K2 500 2
+wait 30
+shot tracks.png
+tap PLAY
+wait 200
+expect t2ahead 0
+wait 5000
+expect t2ahead 1
+expect sound 1
+shot tracks_drift.png
+wait 5000
+expect t2ahead 2
+# SYNC ALL: from the start, together
+turn ALGO 1
+tap EDIT
+wait 300
+expect t2ahead 0
+# NUDGE: track 2 a step on
+turn ALGO 1
+tap EDIT
+wait 300
+expect t2ahead 1
+tap PLAY
+wait 500
+# track 3: on, HOLD, -2.00 %; tracks 1, 2 off: track 3 alone, its splice held
+turn ALGO -9
+tap EDIT
+turn SELECT -1
+tap EDIT
+turn SELECT 2
+tap EDIT
+turn K1 -1
+turn K2 -200 2
+wait 30
+tap PLAY
+wait 400
+expect sound 1
+expect t2step 0
+shot tracks_hold.png
+tap PLAY
+wait 600
+expect sound 0

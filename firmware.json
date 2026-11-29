@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "reel",
+  "name": "REEL-1",
+  "author": "Ruben Bass",
+  "license": "MPL-2.0",
+  "tagline": "a tape-reel sampler for the FM-1",
+  "description": "REEL-1 records audio from a phone or computer over USB into a reel, cuts it into splices and plays them back as overlapping genes, on four tracks that can drift apart (TAPE or GRAIN pitch), with a sequencer, a note loop, ARP and chords, delay, reverb with freeze, an EQ, LFOs, envelopes and macros.",
+  "tags": ["sampler", "sequencer", "experimental"],
+  "install": "https://github.com/rubenbass/fm1-reel1#install",
+  "source": "https://github.com/rubenbass/fm1-reel1",
+  "screenshot": "docs/img/screen-reel.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
+  },
+  "credits": "Built on fm1-base (Charles Vestal) and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments). The SAVE scene's wrestler: the 19-Zoll Stammtisch's, with their permission."
+}

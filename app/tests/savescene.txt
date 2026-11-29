@@ -1,0 +1,14 @@
+# SAVE's little scene: the wrestler cranks the knob, Claude brings a floppy, SAVED (frames written)
+#   app/build/host/reel_host app/tests/savescene.txt app/build/host
+wait 600
+tap SAVE
+wait 230
+shot scene1.png
+wait 350
+shot scene2.png
+wait 350
+shot scene3.png
+wait 450
+shot scene4.png
+wait 600
+shot scene5.png

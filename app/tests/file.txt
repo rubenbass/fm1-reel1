@@ -1,0 +1,18 @@
+# a WAV file from the "phone": recorded whole, played back, written out
+wait 600
+usbplay sweep.wav
+tap REC
+wait 1700
+expect recording 1
+tap REC
+wait 30
+expect len 1503
+usbplay stop
+wav out.wav
+tap PLAY
+wait 2000
+expect sound 1
+turn K2 60
+turn K4 50
+wait 2000
+wavstop

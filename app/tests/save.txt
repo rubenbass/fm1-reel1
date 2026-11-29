@@ -1,0 +1,271 @@
+# SAVE (short): the settings written into the log, the sound playing on: 80 saves, no erase; the next start, the
+# log more than half full: erased then (while nothing plays yet)
+#   app/build/host/reel_host app/tests/save.txt app/build/host
+wait 600
+expect log_erases 0
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+tap LFO
+turn K1 1
+tap SAVE
+wait 50
+expect log_erases 0
+shot save.png
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+turn K1 1
+tap SAVE
+wait 40
+expect log_erases 0
+reboot
+wait 600
+expect log_erases 1

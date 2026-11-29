@@ -1,0 +1,31 @@
+# RECORD: SOS from the REVERB with the splice playing (the reel in the reverb, round again): kept from building
+# up to full scale (before: every sample at the ceiling after 10 s)
+#   app/build/host/reel_host app/tests/sosreverb.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 600
+tap REC
+usbplay stop
+wait 30
+expect level 10433
+expect peak 16384
+wait 30
+tap FX
+turn K1 80
+turn K3 70
+tap HOME
+turn PRESET 2
+turn K1 1
+turn K2 1
+turn K3 30
+wait 30
+tap PLAY
+wait 300
+tap REC
+wait 10000
+tap REC
+wait 30
+expect level 7453
+expect peak 15965
+tap PLAY

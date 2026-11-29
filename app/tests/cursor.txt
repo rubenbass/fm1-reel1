@@ -1,0 +1,44 @@
+# RECORD's CURSOR (K4) and MODE SOS>END: sound on sound from the cursor to the splice's end, then it stops by itself.
+# A 1 s tone, the cursor near its middle (22016 of 44100): the recording goes on for the half left (0.5 s) and stops,
+# where the splice plays does not move where it starts. RATE is GLOBAL's (PITCH page) now
+#   app/build/host/reel_host app/tests/cursor.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 1000
+tap REC
+usbplay stop
+wait 30
+expect splices 1
+expect level 10428
+tap HOME
+turn PRESET 2
+wait 30
+expect page 2
+turn K1 2
+turn K3 100
+turn K4 -100
+turn K4 344
+wait 30
+expect rec_cursor 22016
+shot cursor.png
+tap PLAY
+wait 200
+usbplay tone 330
+tap REC
+wait 30
+expect recording 2
+wait 400
+expect recording 2
+wait 200
+expect recording 0
+usbplay stop
+tap PLAY
+turn PRESET -1
+wait 30
+expect page 1
+turn SELECT 1
+wait 100
+shot splice_zoom_anim.png
+wait 600
+shot splice_zoom_end.png

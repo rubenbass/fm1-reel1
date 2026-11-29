@@ -1,0 +1,39 @@
+# FX's EQ: a 1 kHz tone through the input's monitor; the 1K band +12 dB: four times as loud; the 250 band +12 dB: about
+# as it was (two octaves off); FLAT: back
+#   app/build/host/reel_host app/tests/eq.txt app/build/host
+wait 600
+tap GLO
+turn K3 -100 3
+turn K3 40 3
+tap GLO
+usbplay tone 1000
+wait 300
+expect out_level 5734
+tap FX
+turn PRESET 9
+wait 30
+expect page 14
+turn SELECT 1
+turn K1 24 3
+wait 300
+expect out_level 22829
+shot eq.png
+turn SELECT -1
+turn K3 24 3
+wait 300
+expect out_level 24286
+turn ALGO 1
+wait 500
+turn ALGO 1
+wait 900
+expect out_level 5734
+# kept with SAVE
+turn SELECT 1
+turn K1 7
+wait 30
+expect eq1k 7
+tap SAVE
+wait 100
+reboot
+wait 600
+expect eq1k 7

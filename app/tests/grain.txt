@@ -1,0 +1,35 @@
+# PITCH: GRAIN. Tracks 1 and 2 HOLD on one splice, track 2's step 7 semitones up: in TAPE it runs 1.5 x as fast,
+# in GRAIN their places stay together (the time kept, the pitch by grains)
+#   app/build/host/reel_host app/tests/grain.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 1500
+tap REC
+usbplay stop
+wait 30
+tap SEQ
+turn K3 1
+turn SELECT 1
+turn K1 -5
+turn K3 1
+turn ALGO -9
+tap EDIT
+turn PRESET 2
+wait 30
+expect page 22
+turn K3 7
+wait 30
+expect lock_pitch 7
+tap PLAY
+wait 197
+expect t1pos 17
+expect t2pos 17
+expect sound 1
+wait 1000
+expect t1pos 80
+expect t2pos 80
+shot grain.png
+wait 1400
+expect t1pos 69
+expect t2pos 69

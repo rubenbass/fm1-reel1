@@ -1,0 +1,60 @@
+# EDIT held + OCT- / OCT+: undo, redo (a change: what moved until the controls rest); the octave not touched; EDIT
+# alone: its function when let go; a recording: the history again
+#   app/build/host/reel_host app/tests/undo.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 600
+tap REC
+usbplay stop
+wait 1000
+expect undo_back 0
+turn K2 40 5
+wait 1000
+expect size 40
+turn K4 30 5
+wait 1000
+expect morph 60
+expect undo_back 2
+press EDIT
+tap OCT-
+wait 700
+expect morph 30
+expect size 40
+tap OCT-
+wait 700
+expect size 0
+tap OCT-
+release EDIT
+wait 700
+expect size 0
+expect octave 0
+press EDIT
+tap OCT+
+release EDIT
+wait 700
+expect size 40
+expect morph 30
+expect splices 1
+# EDIT alone: its function (REEL's KEYS) when let go
+turn ALGO -9
+tap EDIT
+wait 30
+expect keys_pitch 1
+tap EDIT
+wait 30
+expect keys_pitch 0
+# a new splice recorded: the history from here
+usbplay tone 330
+tap REC
+wait 400
+tap REC
+usbplay stop
+wait 1000
+expect splices 2
+expect undo_back 0
+press EDIT
+tap OCT-
+release EDIT
+wait 700
+expect splices 2

@@ -1,0 +1,62 @@
+# the reel's sound: what the half-band filters keep out (aliases), and the output written for a look
+#   app/build/host/reel_host app/tests/quality.txt app/build/host
+wait 600
+# 22 kHz: a 15 kHz tone (above its Nyquist) is filtered out on the way in, a 5 kHz tone passes
+tap GLO
+turn PRESET 9
+turn K3 1
+turn PRESET -9
+tap GLO
+wait 30
+usbplay tone 15000
+tap GLO
+turn K4 -70
+tap GLO
+tap REC
+wait 500
+tap REC
+usbplay stop
+wait 50
+tap PLAY
+wait 300
+expect sound 0
+tap PLAY
+wait 300
+turn PRESET 2
+turn ALGO -9
+turn ALGO 1
+tap EDIT
+tap EDIT
+turn PRESET -9
+usbplay tone 5000
+tap REC
+wait 500
+tap REC
+usbplay stop
+wait 50
+tap PLAY
+wait 300
+expect sound 1
+tap PLAY
+wait 300
+turn PRESET 2
+turn ALGO -9
+turn ALGO 1
+tap EDIT
+tap EDIT
+turn PRESET -9
+# 44.1 kHz: the sweep recorded and played back, written out (tests/quality.py compares it)
+tap GLO
+turn PRESET 9
+turn K3 -1
+turn PRESET -9
+tap GLO
+usbplay sweep.wav
+tap REC
+wait 1700
+tap REC
+wait 30
+wav quality.wav
+tap PLAY
+wait 1600
+wavstop

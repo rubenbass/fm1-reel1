@@ -1,0 +1,21 @@
+# FX's REVERB, ALGO's FREEZE ONLY (EDIT), then HOME's RECORD, SOURCE REVERB: the frozen reverb recorded into a new splice, no input needed
+#   app/build/host/reel_host app/tests/freeze.txt app/build/host
+wait 600
+tap FX
+turn K3 60
+usbplay tone 220
+wait 1500
+turn ALGO 1
+tap EDIT
+usbplay stop
+wait 300
+tap HOME
+turn PRESET 2
+turn K2 1
+wait 30
+tap REC
+wait 800
+tap REC
+wait 30
+expect samples 38656
+expect peak 16598

@@ -1,0 +1,856 @@
+# REEL-1 v3 in the host simulator: ./build.sh --host, then
+#   app/build/host/reel_host app/tests/basic.txt app/build/host
+# v3's pages: HOME REEL 0 SPLICE 1 RECORD 2 | ENV ENVELOPE 3 STEP ENV 4 MOD ENV 5 6 | LFO 7 .. 10 |
+#             FX REVERB 11 DELAY 12 TONE 13 EQ 14 | GLO GLOBAL 15 VOICE 16 | ARP 17 CHORD 18 SCALE 19 |
+#             SEQ TRACKS 20 SEQUENCE 21 STEP 22 LOOP 23 | MACRO (SEL) 24
+# (PRESET far left: a section's first page; ALGO far left: a page's first function)
+wait 600
+shot boot.png
+expect samples 0
+expect page 0
+# the phone plays a tone: heard; recorded at 44.1 kHz into splice 1 for a second
+usbplay tone 220
+wait 100
+expect heard 1
+tap REC
+wait 1000
+tap REC
+wait 30
+expect recording 0
+expect splices 1
+expect rate 0
+# HOME's RECORD (PRESET): the next recording at 22 kHz; splice 2
+turn PRESET 2
+wait 30
+expect page 2
+tap GLO
+turn PRESET 9
+turn K3 1
+turn PRESET -9
+tap GLO
+wait 30
+expect page 2
+wait 30
+tap REC
+wait 500
+tap REC
+wait 30
+expect splices 2
+expect cur 2
+expect rate 1
+shot record.png
+usbplay stop
+wait 100
+expect heard 0
+turn PRESET -9
+wait 30
+expect page 0
+# PLAY: splice 2 sounds
+tap PLAY
+wait 300
+expect playing 1
+expect sounding 1
+expect sound 1
+shot playing.png
+# each splice its own settings (SELECT chooses the splice): splice 2 small genes, splice 1 as it was
+turn K2 70
+wait 30
+expect size 70
+turn SELECT -1
+wait 30
+expect cur 1
+expect size 0
+turn SELECT 1
+wait 30
+expect size 70
+# REEL: the keys are the splices from C4 (key 7) at their own pitch, the octave above them pitched up (glowing)
+expect keys_mid 1572864
+key 7 down
+wait 50
+expect cur 1
+expect note 0
+key 7 up
+key 26 down
+wait 30
+expect cur 1
+key 26 up
+key 20 down
+wait 30
+expect cur 2
+expect note 12
+key 20 up
+key 8 down
+wait 30
+key 8 up
+expect cur 2
+expect note 0
+# ENV: the keys are the pitch; a key while playing; the key at the splice's own pitch lit
+tap ENV
+wait 30
+expect page 3
+expect keys_mid 0
+key 19 down
+wait 50
+key 19 up
+wait 30
+expect note 12
+expect sound 1
+expect keys_lit 128
+tap OCT-
+wait 30
+expect keys_lit 524288
+tap OCT+
+# STOP: the release, then silence
+tap PLAY
+wait 300
+expect playing 0
+expect sounding 0
+expect sound 0
+# a key alone plays, while held (a section's button again: HOME's page last up)
+key 7 down
+wait 150
+expect sounding 1
+expect sound 1
+key 7 up
+wait 300
+expect sounding 0
+# ENV again: back to REEL; a splice's key alone plays it, while held
+tap ENV
+wait 30
+expect page 0
+key 7 down
+wait 150
+expect cur 1
+expect sounding 1
+expect sound 1
+key 7 up
+wait 300
+expect sounding 0
+key 8 down
+key 8 up
+# REEL's ALGO: KEYS (EDIT): the keys play the splice's pitch; again: the splices
+turn ALGO -9
+tap EDIT
+wait 30
+expect keys_pitch 1
+key 9 down
+wait 30
+expect note 2
+expect cur 2
+key 9 up
+tap EDIT
+wait 30
+expect keys_pitch 0
+# SEQUENCE: steps 2, 1 from the keys (from step 1), two steps long; ALGO's SEQ on; PLAY runs it, a splice a step
+tap SEQ
+turn PRESET 1
+wait 30
+expect page 21
+key 1 down
+wait 20
+key 1 up
+key 0 down
+wait 20
+key 0 up
+turn K2 -2
+turn ALGO -9
+tap EDIT
+wait 30
+shot sequence.png
+tap PLAY
+wait 60
+expect step 1
+expect cur 2
+wait 600
+expect step 2
+expect cur 1
+tap PLAY
+wait 300
+expect step 0
+tap EDIT
+# ARP: ALGO's ARP on; two keys held arpeggiate
+tap ARP
+wait 30
+expect page 17
+turn ALGO -9
+tap EDIT
+key 7 down
+key 11 down
+wait 400
+expect sounding 1
+expect sound 1
+key 7 up
+key 11 up
+tap EDIT
+wait 300
+# FX: DELAY's MIX, an echo after the key is let go
+tap FX
+wait 30
+expect page 11
+turn PRESET 1
+wait 30
+expect page 12
+turn K4 50
+tap FX
+wait 30
+expect page 0
+key 7 down
+wait 200
+key 7 up
+wait 300
+expect sounding 0
+expect sound 1
+shot echo.png
+# a cut, a join (REEL's ALGO: CUT, JOIN)
+tap PLAY
+wait 200
+turn ALGO -9
+turn ALGO 1
+tap EDIT
+wait 30
+expect splices 3
+turn ALGO 1
+tap EDIT
+wait 30
+expect splices 2
+tap PLAY
+wait 300
+# CHORD (ARP, PRESET): a key plays a major chord; with the ARP on, PLAY arpeggiates it
+tap ARP
+turn PRESET 1
+wait 30
+expect page 18
+turn K1 1
+turn K2 1
+wait 30
+shot chord.png
+tap ARP
+wait 30
+expect page 0
+key 8 down
+wait 200
+expect sounding 1
+expect sound 1
+key 8 up
+wait 300
+expect sounding 0
+tap ARP
+turn PRESET -9
+turn ALGO -9
+tap EDIT
+tap PLAY
+wait 400
+expect playing 1
+expect sound 1
+tap PLAY
+wait 300
+tap EDIT
+tap ARP
+# REVERB's MORPH: every splice's
+tap FX
+turn PRESET -9
+wait 30
+expect page 11
+turn K4 40
+wait 30
+shot reverb.png
+tap FX
+# RECORD: sound on sound into the current splice, the reel no longer
+tap HOME
+turn PRESET -9
+turn PRESET 2
+wait 30
+expect page 2
+turn K1 1
+wait 30
+expect samples 60416
+usbplay tone 660
+wait 100
+tap PLAY
+wait 100
+tap REC
+wait 30
+expect recording 2
+wait 400
+tap REC
+wait 30
+expect recording 0
+expect samples 60416
+expect splices 2
+tap PLAY
+usbplay stop
+wait 300
+# SAVE pressed: the settings alone (a reboot forgets the reel); SAVE held: the reel too, back after a reboot
+turn K1 -1
+turn PRESET -9
+tap SAVE
+wait 30
+reboot
+wait 600
+expect samples 0
+expect splices 1
+usbplay tone 330
+tap REC
+wait 600
+tap REC
+usbplay stop
+wait 30
+tap PLAY
+wait 300
+expect sounding 1
+turn ALGO -9
+turn ALGO 1
+tap EDIT
+tap PLAY
+wait 100
+expect splices 2
+expect samples 14976
+tap PLAY
+wait 200
+press SAVE
+wait 1100
+release SAVE
+expect saving 1
+expect playing 1
+wait 400
+expect sound 1
+wait 700
+expect saving 0
+wait 400
+expect sound 1
+wait 700
+expect fade 100
+expect playing 1
+expect sound 1
+shot saved.png
+tap PLAY
+wait 300
+reboot
+wait 600
+expect samples 14976
+expect splices 2
+expect cur 2
+tap PLAY
+wait 300
+expect sound 1
+tap PLAY
+wait 300
+# RECORD's ALGO: CLEAR REEL asks, EDIT again clears
+tap HOME
+turn PRESET -9
+turn PRESET 2
+turn ALGO -9
+turn ALGO 1
+tap EDIT
+wait 30
+expect samples 14976
+shot ask.png
+tap EDIT
+wait 30
+expect samples 0
+expect splices 1
+# the screensaver: a minute untouched, the globe; a button wakes the screen only
+turn PRESET -9
+usbplay tone 220
+tap REC
+wait 800
+tap REC
+usbplay tone 440
+tap REC
+wait 500
+tap REC
+usbplay stop
+tap PLAY
+wait 30
+expect saver 0
+wait 60100
+expect saver 1
+shot saver.png
+wait 2000
+shot saver2.png
+tap FX
+wait 30
+expect saver 0
+expect page 0
+expect playing 1
+tap FX
+wait 30
+expect page 11
+# HOME's SPLICE: START moves the splice's start (slow turns 64 samples a detent), heard from as it turns
+tap PLAY
+wait 300
+tap HOME
+turn PRESET -9
+turn PRESET 1
+wait 30
+expect page 1
+turn SELECT -9
+wait 30
+expect cur 1
+turn K1 -50 10
+wait 30
+expect cursor 0
+wait 200
+turn K1 10
+wait 60
+expect cursor 640
+expect sound 1
+shot splice.png
+turn K1 -10
+wait 30
+expect cursor 0
+# the octaves: up to +4, down to -4
+tap OCT+
+tap OCT+
+tap OCT+
+tap OCT+
+tap OCT+
+wait 30
+expect octave 4
+tap OCT-
+tap OCT-
+tap OCT-
+tap OCT-
+wait 30
+expect octave 0
+# ARP: SCALE (PRESET) C major; ALGO's REC NOTES records them from the keys (C# heard as C); PATTERN REC plays them
+tap ARP
+turn PRESET 9
+wait 30
+expect page 19
+turn K1 1
+turn PRESET -9
+wait 30
+expect page 17
+turn ALGO -9
+turn ALGO 1
+tap EDIT
+wait 30
+key 8 down
+key 8 up
+key 11 down
+key 11 up
+key 14 down
+key 14 up
+wait 30
+expect arp_n 3
+expect arp_note1 0
+expect recording 0
+shot arprec.png
+tap EDIT
+wait 30
+expect arp_pat 5
+turn ALGO -9
+tap EDIT
+tap PLAY
+wait 500
+expect sound 1
+expect playing 1
+tap PLAY
+wait 300
+tap EDIT
+# REVERB's ALGO: FREEZE (EDIT): the reverb held as it is, the live sound over it
+tap FX
+turn PRESET -9
+turn K3 60
+turn PRESET 1
+turn K4 -50
+tap FX
+key 7 down
+wait 300
+key 7 up
+tap FX
+turn PRESET -9 10
+turn ALGO -9 10
+tap EDIT
+wait 2000
+expect sounding 0
+expect sound 1
+shot freeze.png
+tap EDIT
+wait 3000
+expect sound 0
+# LOOP (SEQ, PRESET): ALGO's REC LOOP, the keys as played, EDIT again: round and round
+tap SEQ
+turn PRESET 9
+wait 30
+expect page 23
+turn ALGO -9
+tap EDIT
+wait 30
+expect loop 1
+key 7 down
+wait 100
+key 7 up
+wait 200
+key 11 down
+wait 100
+key 11 up
+wait 100
+tap EDIT
+wait 50
+expect loop 2
+expect loop_notes 4
+expect sounding 1
+expect loop_note 0
+wait 300
+expect loop_note 4
+shot loop.png
+turn ALGO 1
+tap EDIT
+wait 400
+expect sounding 0
+turn ALGO 1
+tap EDIT
+wait 30
+expect loop 2
+tap EDIT
+wait 30
+expect loop 0
+# SEQ: SELECT the step; ENV, STEP ENV (PRESET): its own envelope; below its least, the splice's again
+turn PRESET -9
+turn PRESET 1
+wait 30
+expect page 21
+turn SELECT 1
+tap ENV
+turn PRESET 1
+wait 30
+expect page 4
+expect lock_att -1
+turn K1 30
+wait 30
+expect lock_att 30
+shot stepenv.png
+wait 1400
+shot stepenv_header.png
+turn K1 -30
+wait 30
+expect lock_att 0
+turn K1 -1
+wait 30
+expect lock_att -1
+turn K1 20
+# SEQ's STEP: its own SPEED, SIZE, PITCH (from its splice's); ALGO (its one function) CLEAR STEP asks, EDIT does it
+tap SEQ
+turn PRESET 1
+wait 30
+expect page 22
+expect lock_speed -999
+turn K1 -10
+wait 30
+expect lock_speed 40
+turn K3 7
+wait 30
+expect lock_pitch 7
+shot steppage.png
+turn ALGO -9
+tap EDIT
+wait 30
+expect lock_speed -999
+expect lock_pitch -999
+expect lock_att -1
+# LOOP kept with SAVE: there after a reboot, still
+turn PRESET 9
+wait 30
+turn ALGO -9
+tap EDIT
+key 7 down
+wait 100
+key 7 up
+wait 100
+tap EDIT
+wait 30
+expect loop 2
+tap SAVE
+wait 100
+reboot
+wait 600
+expect loop 2
+expect loop_notes 2
+expect loop_run 0
+expect sounding 0
+# RECORD's ALGO: REVERT asks, EDIT again: the reel as saved (SAVE held), over what was recorded since
+usbplay tone 550
+tap REC
+wait 400
+tap REC
+usbplay stop
+wait 30
+expect splices 3
+tap HOME
+turn PRESET -9
+turn PRESET 2
+wait 30
+expect page 2
+turn ALGO -9
+tap EDIT
+tap EDIT
+wait 1600
+expect samples 14976
+expect splices 2
+wait 1200
+expect fade 100
+# LOOP's SEND PITCH: the loop the sequence's pitch, the sequence its splices
+turn PRESET -9
+usbplay tone 330
+tap REC
+wait 400
+tap REC
+usbplay stop
+wait 30
+expect recording 0
+tap SEQ
+turn PRESET -9
+turn PRESET 1
+wait 30
+expect page 21
+turn SELECT -20
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+key 2 down
+key 2 up
+turn K2 -20
+turn K2 2
+turn K3 -10
+turn K3 3
+turn ALGO -9
+tap EDIT
+wait 30
+turn PRESET 9
+wait 30
+expect page 23
+turn ALGO 9
+tap EDIT
+tap EDIT
+wait 30
+turn K1 1
+turn ALGO -9
+tap EDIT
+wait 30
+expect loop 1
+key 11 down
+wait 300
+key 11 up
+key 14 down
+wait 300
+key 14 up
+wait 100
+tap EDIT
+wait 30
+expect loop 2
+tap PLAY
+wait 100
+expect loop_note 4
+expect play_note 4
+wait 400
+expect play_note 7
+shot loopsend.png
+tap PLAY
+wait 300
+# LOOP's SYNC: REC LOOP arms, the recording starts and ends at the sequence's starts: whole patterns
+turn ALGO 9
+tap EDIT
+tap EDIT
+turn K1 -1
+turn K2 1
+turn ALGO -9
+wait 30
+tap PLAY
+wait 100
+tap EDIT
+wait 30
+expect loop_wait 1
+wait 1600
+expect loop 1
+key 7 down
+wait 200
+key 7 up
+wait 300
+tap EDIT
+wait 30
+expect loop_wait 2
+wait 1600
+expect loop 2
+expect loop_cycles 1
+expect loop_len 66150
+shot loopsync.png
+tap PLAY
+wait 300
+turn K4 -1
+wait 30
+expect loop_run 0
+# SPLICE's ALGO: DELETE (red) asks, EDIT again deletes the splice asked about: the reel closes up
+tap HOME
+turn PRESET -9
+turn PRESET 1
+wait 30
+expect page 1
+expect splices 3
+expect samples 25600
+turn SELECT -5
+turn SELECT 1
+wait 30
+expect cur 2
+expect splice_samples 13241
+turn ALGO 9
+wait 30
+shot delete.png
+tap EDIT
+wait 30
+expect splices 3
+shot delete_ask.png
+wait 3000
+tap EDIT
+wait 2500
+expect splices 2
+expect samples 12359
+expect cur 2
+# a question unanswered for 5 s goes; another splice chosen: asked again
+tap EDIT
+wait 5200
+tap EDIT
+wait 30
+expect splices 2
+turn SELECT -1
+tap EDIT
+wait 30
+turn SELECT 1
+tap EDIT
+wait 2500
+expect splices 2
+# a page with one function: ALGO turned does it (once a turn); a reset asks: ALGO turned again does it
+tap FX
+turn PRESET -9
+turn PRESET 1
+wait 30
+expect page 12
+expect hold 0
+turn ALGO 2 10
+wait 30
+expect hold 1
+wait 500
+turn ALGO -1
+wait 30
+expect hold 0
+tap ENV
+turn PRESET -9
+wait 30
+expect page 3
+turn K1 30
+wait 30
+expect att 30
+turn ALGO 1
+wait 30
+expect att 30
+wait 500
+turn ALGO 1
+wait 30
+expect att 0
+# LFO 1 (LFO): route 1 to PITCH +50, route 2 (SELECT) to SIZE -100; a square: +0.5 and -1, or -0.5 and +1
+tap LFO
+wait 30
+expect page 7
+turn K2 4
+turn K3 2
+turn K4 50
+turn SELECT 1
+turn K3 3
+turn K4 -100 5
+turn ALGO 1
+tap EDIT
+tap ENV
+key 7 down
+key 7 up
+wait 30
+expect mod_pitch 50
+expect mod_size -100
+tap LFO
+wait 200
+shot lfo.png
+turn ALGO 1
+tap EDIT
+turn K1 40 5
+wait 2000
+shot lfo_wave.png
+# MOD ENV 1 (ENV, PRESET): a key starts it: LEVEL -100, gone after its decay
+tap ENV
+turn PRESET 2
+wait 30
+expect page 5
+turn K2 10
+turn K3 6
+turn K4 -100 5
+key 7 down
+wait 30
+key 7 up
+wait 30
+expect mod_level -84
+shot modenv.png
+wait 3000
+expect mod_level 0
+tap LFO
+turn K4 100 5
+turn SELECT -1
+turn K4 -50
+# MACRO (SEL): SELECT finds a value (from REEL's SPEED: the 7th, RECORD's SOS), K1 turned takes it, then moves it
+tap SEL
+wait 30
+expect page 24
+expect macro1 0
+shot macro.png
+turn SELECT 1
+turn SELECT 6
+wait 30
+shot macro_find.png
+turn K1 1
+wait 30
+expect macro1 22
+expect sos 50
+turn K1 10
+wait 30
+expect sos 60
+tap SEL
+wait 30
+expect page 1
+# MACRO: SELECT past the values: the functions (from the end: back 16, REVERB's FREEZE); the top key (23) takes it
+tap SEL
+wait 30
+expect page 24
+expect fkey1 0
+turn SELECT 1
+turn SELECT 400 3
+turn SELECT -16
+wait 30
+shot macro_fn.png
+key 23 down
+key 23 up
+wait 30
+expect fkey1 9
+expect freeze 0
+tap SEL
+wait 30
+expect page 1
+key 23 down
+key 23 up
+wait 30
+expect freeze 1
+expect keys_lit 8388736
+key 23 down
+key 23 up
+wait 30
+expect freeze 0
+# GLOBAL's ALGO: TAIL, the sound before a new note: 5 ms .. ringing out; PRESET: MIXER, the tracks' levels
+tap GLO
+wait 30
+expect page 15
+turn ALGO 100 3
+wait 30
+expect tail 100
+shot voice.png
+turn ALGO -100 3
+turn PRESET 1
+wait 30
+expect page 25

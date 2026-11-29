@@ -1,0 +1,68 @@
+# LOOP (SEND NOTES) with track 1's sequence playing: the sequence keeps its splices, the loop only its pitch (it
+# used to take the splice over: the sequence stuck on the loop's splice); TO: the tracks sent to (2 only: track 1
+# untouched)
+#   app/build/host/reel_host app/tests/loopto.txt app/build/host
+wait 600
+usbplay tone 330
+tap REC
+wait 300
+tap REC
+tap REC
+wait 300
+tap REC
+tap REC
+wait 300
+tap REC
+usbplay stop
+wait 30
+expect splices 3
+tap SEQ
+turn PRESET -9
+turn PRESET 1
+wait 30
+expect page 21
+turn SELECT -20
+key 1 down
+key 1 up
+key 1 down
+key 1 up
+key 1 down
+key 1 up
+turn K2 -20
+turn K2 2
+turn ALGO -9
+tap EDIT
+wait 30
+turn PRESET 9
+wait 30
+expect page 23
+turn ALGO -9
+tap EDIT
+wait 30
+expect loop 1
+key 11 down
+wait 300
+key 11 up
+key 14 down
+wait 300
+key 14 up
+wait 100
+tap EDIT
+wait 30
+expect loop 2
+tap PLAY
+wait 60
+expect cur 2
+expect play_note 4
+wait 300
+expect cur 2
+expect play_note 7
+wait 400
+expect cur 2
+shot loopto.png
+turn K3 1
+wait 30
+expect loop_to 2
+wait 800
+expect cur 2
+tap PLAY

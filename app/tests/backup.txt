@@ -1,0 +1,23 @@
+# the full backup: two splices, a few settings; the backup asked for over SysEx, written out (bk.log: the frames
+# as they went), for tools/reel_backup.py backup --from-log
+#   app/build/host/reel_host app/tests/backup.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 500
+tap REC
+usbplay tone 440
+tap REC
+wait 300
+tap REC
+usbplay stop
+wait 30
+turn K2 33
+tap FX
+turn K3 25
+wait 30
+expect splices 2
+sysex_log bk.log
+sysex F0 7D 52 4C 01 F7
+wait 12000
+sysex_log off

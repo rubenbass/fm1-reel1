@@ -1,0 +1,46 @@
+# SAVE keeps the sequences: track 1's steps and length, track 2's steps and drift, after a reboot
+#   app/build/host/reel_host app/tests/seqsave.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 500
+tap REC
+tap REC
+wait 500
+tap REC
+tap REC
+wait 500
+tap REC
+usbplay stop
+tap SEQ
+turn PRESET 1
+wait 30
+expect page 21
+key 2 down
+key 2 up
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+turn K2 -1
+wait 30
+expect seq_len 3
+turn PRESET -1
+turn SELECT 1
+turn K2 25
+turn PRESET 1
+key 1 down
+key 1 up
+key 1 down
+key 1 up
+key 2 down
+key 2 up
+wait 30
+tap SAVE
+wait 100
+reboot
+wait 600
+expect seq_len 3
+expect seq3 312
+expect t2seq3 223
+expect t2drift 25

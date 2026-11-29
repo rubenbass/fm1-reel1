@@ -1,0 +1,155 @@
+# v4: the EQ's LOW + HIGH (SELECT's third), FLAT gliding to 0; DELAY's knobs on its time or its tone (SELECT); GLOBAL's
+# MIXER; MACRO 2 (PRESET on MACRO) and REVERT (the macros' values as saved, gliding back)
+#   app/build/host/reel_host app/tests/v4.txt app/build/host
+wait 600
+tap FX
+turn PRESET 9
+wait 30
+expect page 14
+turn SELECT 2
+turn K1 6
+turn K2 -4
+wait 30
+expect eq63 6
+expect eq1k -4
+expect eq8k -4
+shot eq_banks.png
+turn ALGO 1
+wait 500
+turn ALGO 1
+wait 60
+expect gliding 1
+wait 900
+expect gliding 0
+expect eq63 0
+expect eq8k 0
+turn PRESET -1
+wait 30
+expect page 12
+turn K3 -100 3
+turn K3 20
+turn SELECT 1
+turn K3 -100 3
+turn K3 30
+turn K4 1
+wait 30
+expect hold 1
+expect repeats 20
+expect halo 30
+shot delay.png
+turn PRESET -1
+wait 30
+expect page 11
+turn K4 40
+wait 30
+shot reverb.png
+tap GLO
+wait 30
+expect page 15
+tap LFO
+turn K3 8
+turn K4 8
+tap GLO
+wait 400
+shot global.png
+turn PRESET 1
+wait 30
+expect page 25
+turn K2 -100 3
+turn K2 50
+wait 30
+expect level2 51
+shot mixer.png
+tap SEL
+turn PRESET 1
+wait 30
+expect page 27
+expect macro5 -1
+turn SELECT 1
+turn SELECT 6
+wait 30
+turn K1 1
+wait 30
+expect macro5 22
+tap SAVE
+wait 300
+expect sos 50
+turn K1 -40
+wait 30
+expect sos 10
+turn ALGO 1
+tap EDIT
+wait 60
+expect gliding 1
+wait 900
+expect sos 50
+expect gliding 0
+shot macro2.png
+# SEQUENCE: SELECT through the steps, on into the next track's (track 1's first .. track 4's last, no wrap)
+tap SEQ
+turn PRESET -9
+wait 30
+expect page 20
+turn SELECT -9
+expect track 1
+turn PRESET 1
+wait 30
+expect page 21
+expect seq_len 4
+turn SELECT -1
+expect edit_step 1
+expect track 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+expect edit_step 1
+expect track 2
+turn SELECT -1
+expect edit_step 4
+expect track 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+expect track 4
+expect edit_step 4
+wait 30
+shot seq_t4.png

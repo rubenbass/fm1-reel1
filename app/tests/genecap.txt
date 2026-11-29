@@ -1,0 +1,50 @@
+# The CPU guard (genes capped, as above 95 % CPU): four HOLD tracks at MORPH 30 keep their time; a track's new gene
+# starts on time and its oldest goes (before: a gene refused, its track a whole gene late: out of time)
+#   app/build/host/reel_host app/tests/genecap.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 1500
+tap REC
+usbplay stop
+wait 30
+tap HOME
+turn K4 0
+tap SEQ
+turn K1 -5
+turn SELECT 1
+turn K1 -5
+turn ALGO -9
+tap EDIT
+turn SELECT 1
+turn K1 -5
+turn ALGO -9
+tap EDIT
+turn SELECT 1
+turn K1 -5
+turn ALGO -9
+tap EDIT
+expect cap4 4
+tap PLAY
+wait 2000
+wait 2000
+expect t1pos 59
+expect t2pos 59
+wait 333
+expect t1pos 80
+expect t2pos 80
+wait 333
+expect t1pos 2
+expect t2pos 2
+wait 333
+expect t1pos 23
+expect t2pos 23
+wait 333
+expect t1pos 44
+expect t2pos 44
+wait 333
+expect t1pos 65
+expect t2pos 65
+wait 333
+expect t1pos 86
+expect t2pos 86
