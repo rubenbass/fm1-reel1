@@ -6,5 +6,6 @@
   ],
   "image": "docs/card.png",
   "color": "#FFB43C",
-  "sounds": "own: app/tests/sweep.wav, a test sweep for the simulator; the firmware carries no sounds"
+  "sounds": "own: app/tests/sweep.wav, a test sweep for the simulator; the firmware carries no sounds",
+  "verify": "hub-aca0a9db"
 }
