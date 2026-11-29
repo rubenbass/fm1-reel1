@@ -4,7 +4,7 @@ A tape-reel sampler for the M-VAVE FM-1, after the idea of a microsound reel: au
 played into the FM-1 over USB, is recorded into a reel, cut into splices and played back as overlapping genes.
 Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a git submodule, with felucca-bsp inside).
 
-![REEL-1 on the FM-1's screen](docs/img/screen-reel.png)
+![REEL-1](docs/card.png)
 
 **Status: 4.0**, the first public release: four tracks that drift apart (TAPE or GRAIN pitch), a sequencer and a note
 loop, ARP and chords, delay, reverb with freeze, a graphic EQ, LFOs, mod envelopes, macros, undo, and a full backup to
