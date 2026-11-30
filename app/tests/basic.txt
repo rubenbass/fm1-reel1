@@ -25,6 +25,7 @@ wait 30
 expect page 2
 tap GLO
 turn PRESET 9
+turn PRESET -1
 turn K3 1
 turn PRESET -9
 tap GLO
@@ -263,7 +264,7 @@ wait 30
 expect page 2
 turn K1 1
 wait 30
-expect samples 60416
+expect samples 60288
 usbplay tone 660
 wait 100
 tap PLAY
@@ -275,7 +276,7 @@ wait 400
 tap REC
 wait 30
 expect recording 0
-expect samples 60416
+expect samples 60288
 expect splices 2
 tap PLAY
 usbplay stop
@@ -473,6 +474,7 @@ expect sound 0
 # LOOP (SEQ, PRESET): ALGO's REC LOOP, the keys as played, EDIT again: round and round
 tap SEQ
 turn PRESET 9
+turn PRESET -1
 wait 30
 expect page 23
 turn ALGO -9
@@ -552,6 +554,7 @@ expect lock_pitch -999
 expect lock_att -1
 # LOOP kept with SAVE: there after a reboot, still
 turn PRESET 9
+turn PRESET -1
 wait 30
 turn ALGO -9
 tap EDIT
@@ -620,6 +623,7 @@ turn ALGO -9
 tap EDIT
 wait 30
 turn PRESET 9
+turn PRESET -1
 wait 30
 expect page 23
 turn ALGO 9
@@ -822,7 +826,7 @@ expect page 24
 expect fkey1 0
 turn SELECT 1
 turn SELECT 400 3
-turn SELECT -16
+turn SELECT -18
 wait 30
 shot macro_fn.png
 key 23 down
@@ -837,7 +841,7 @@ key 23 down
 key 23 up
 wait 30
 expect freeze 1
-expect keys_lit 8388736
+expect fkey1_lit 1
 key 23 down
 key 23 up
 wait 30

@@ -34,6 +34,7 @@ turn ALGO -9
 tap EDIT
 wait 30
 turn PRESET 9
+turn PRESET -1
 wait 30
 expect page 23
 turn ALGO -9

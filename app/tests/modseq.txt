@@ -1,0 +1,119 @@
+# Modulation targets for the sequences: each track's LENGTH (+-8 steps), each step's SPLICE (over the reel's). TARGET
+# offers only the steps a track plays: track 1 (4 steps) its S1 .. S4, then track 2's. LFO 1: SQUARE, slowest (+1 for
+# 25 s from a note: RETRIG on): T1 LEN +50 -> 4 + 4 = 8 steps; T1S1 (its splice) +50 -> splice 1 + 2 (of 4) = 3. Then the steps
+# themselves: track 1 plays 8 (5 .. 8 their stored splice), track 2 with T2 LEN as well
+#   app/build/host/reel_host app/tests/modseq.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 300
+tap REC
+tap REC
+wait 300
+tap REC
+tap REC
+wait 300
+tap REC
+tap REC
+wait 300
+tap REC
+usbplay stop
+wait 30
+expect splices 4
+tap SEQ
+turn K1 1
+turn PRESET 1
+turn SELECT -20
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+key 2 down
+key 2 up
+key 3 down
+key 3 up
+turn K2 -20 5
+turn K2 3
+wait 30
+expect seq_len 4
+tap LFO
+turn K1 -100 5
+turn K2 4
+turn K3 22 5
+wait 30
+expect lfo1_tgt 22
+turn K3 3
+wait 30
+expect lfo1_tgt 25
+turn K3 1
+wait 30
+expect lfo1_tgt 26
+turn K3 4
+wait 30
+expect lfo1_tgt 42
+turn K3 -4
+wait 30
+expect lfo1_tgt 26
+turn K3 -1
+wait 30
+expect lfo1_tgt 25
+turn K3 -3
+wait 30
+expect lfo1_tgt 22
+turn K4 50 5
+turn ALGO -9
+turn ALGO 1
+tap EDIT
+key 7 down
+key 7 up
+wait 200
+expect t1len_now 8
+expect seq_len 4
+shot modlen.png
+turn K3 4
+wait 30
+expect lfo1_tgt 26
+tap PLAY
+wait 60
+expect cur 3
+tap PLAY
+# T1 LEN again (LFO 1 still +1): track 1 plays 8 steps, 5 .. 8 its stored splice (1), then step 1 again
+wait 300
+turn K3 -4
+wait 30
+expect lfo1_tgt 22
+expect t1len_now 8
+tap PLAY
+wait 1600
+expect step 5
+expect cur 1
+wait 1150
+expect step 8
+wait 350
+expect step 1
+tap PLAY
+# T2 LEN: track 2 on (SEQ, 4 steps); it plays 8 steps too
+tap SEQ
+wait 30
+turn PRESET -1
+wait 30
+expect page 20
+turn SELECT 1
+wait 30
+turn ALGO -9
+tap EDIT
+wait 30
+expect t2mode 1
+tap LFO
+wait 30
+turn K3 1
+wait 30
+expect lfo1_tgt 23
+tap PLAY
+wait 1050
+expect t2step 5
+wait 750
+expect t2step 8
+wait 300
+expect t2step 1
+tap PLAY

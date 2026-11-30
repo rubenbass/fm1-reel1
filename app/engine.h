@@ -15,7 +15,10 @@ enum { LFO_SINE, LFO_TRI, LFO_SAW, LFO_RAMP, LFO_SQUARE, LFO_SH, NLFO_SHAPE };
 /* what the LFOs and the mod envelopes move (each two routes: a target, a depth -100 .. 100) */
 enum { TGT_OFF, TGT_SPEED, TGT_PITCH, TGT_SIZE, TGT_SLIDE, TGT_MORPH, TGT_LEVEL, TGT_PAN, TGT_DELAY, TGT_REPEATS,
        TGT_DMIX, TGT_HALO, TGT_COLOR, TGT_RSIZE, TGT_RMIX, TGT_AGATE, TGT_LFO1, TGT_LFO2, TGT_LFO3, TGT_LFO4,
-       TGT_EQLO, TGT_EQHI, NTGT };       /* (EQ LOW, HIGH: the four low bands, the four high, +-12 dB) */
+       TGT_EQLO, TGT_EQHI,               /* (EQ LOW, HIGH: the four low bands, the four high, +-12 dB) */
+       TGT_LEN1, TGT_LEN2, TGT_LEN3, TGT_LEN4,   /* each track's LENGTH: up to +-8 steps */
+       TGT_STEP,                         /* track t's step s: TGT_STEP + t x NSTEP + s, its splice moved over the reel's */
+       NTGT = TGT_STEP + 4 * 16 };
 #define NLFO 4u
 #define NMENV 2u
 #define NMACRO 4u
@@ -134,6 +137,10 @@ typedef struct {                         /* the global settings (SAVE keeps them
     track_t trk[NTRACK - 1u];            /* tracks 2..4 */
     int8_t eq[NEQ];                      /* the graphic EQ's bands: -24 .. 24 (0.5 dB), 0 flat */
     macro_t macro2[NMACRO];              /* MACRO 2's knobs (PRESET on MACRO) */
+    uint8_t mod_off;                     /* each modulator off (its settings kept): bit i LFO i + 1, bit 4 + i MOD ENV i + 1 */
+    uint8_t mod_all_off;                 /* GLO's MOD: every modulation off */
+    int8_t mod_amt;                      /* GLO's MOD DEPTH: every route's depth x (100 + mod_amt) %, -100 .. 100 */
+    uint8_t rsv6;
 } glob_t;
 
 /* the settings: the UI writes, the engine reads */
@@ -192,12 +199,14 @@ extern volatile float out_fade;          /* the output's fade now, 0 .. 1 */
 
 float rate_hz(uint32_t r);
 uint32_t eng_chord(int32_t *t);
-uint32_t eng_genes_peak(void);          /* the most genes at once since the last ask (the checks) */
+uint32_t eng_genes_peak(void);
+uint32_t eng_len_now(uint32_t t);        /* track t's LENGTH as modulated now (the checks, the screen) */          /* the most genes at once since the last ask (the checks) */
 int eng_loop_ev(uint32_t i, uint32_t *t, int32_t *note, uint32_t *on);   /* the note loop's event i (0: none): its
                                                                            * frame, its note, on or off */          /* the keys' chord now: its tones (semitones), lowest first, 1 .. 4 */
 extern volatile int32_t arp_at;
 extern volatile int32_t keys_pitch;      /* the keys' pitch now (a key, the ARP; with OCT): what KEYS TO sends */          /* the ARP's place in its notes (the screen) */
 extern volatile uint8_t gene_cap;
+extern volatile float trk_gain[NTRACK];  /* each track's gain over its LEVEL, 0 .. 1 (COPY's fade), smoothed in the engine */
 extern volatile uint32_t rec_cursor;     /* RECORD's, SPLICE's CURSOR: where sound on sound starts (samples into the
                                           * splice) */        /* genes at most at once (the UI lowers it while the CPU is above 95 %) */
 int32_t scale_q(int32_t semis);          /* a note to the nearest of G.scale's (from G.root), lower on a tie */

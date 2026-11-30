@@ -252,6 +252,8 @@ void eng_genes_off(void)
 }
 
 volatile uint8_t gene_cap = NGENE;
+volatile float trk_gain[NTRACK] = {1.0f, 1.0f, 1.0f, 1.0f};
+static float trk_gs[NTRACK] = {1.0f, 1.0f, 1.0f, 1.0f};   /* (each track's gain, smoothed: no clicks) */
 static uint32_t genes_peak;
 uint32_t eng_genes_peak(void)
 {
@@ -494,16 +496,39 @@ static float step_frames_a(uint32_t adv, int32_t sp, float inc_abs)   /* a step'
 }
 static float step_frames(int32_t sp, float inc_abs) { return step_frames_a(G.seq_adv, sp, inc_abs); }   /* track 1's */
 
+static float m_prev[NTGT];               /* (the modulation as the last block had it: mod_block) */
+static uint32_t len_mod(uint32_t t, uint32_t len)   /* a track's LENGTH as modulated (TGT_LEN*: up to +-8 steps) */
+{
+    float v = m_prev[TGT_LEN1 + (t & 3u)] * 8.0f;
+    int32_t l = (int32_t)len + (int32_t)(v + (v < 0.0f ? -0.5f : 0.5f));
+    return (uint32_t)(l < 1 ? 1 : l > (int32_t)NSTEP ? (int32_t)NSTEP : l);
+}
+static int32_t step_sp_mod(uint32_t t, uint32_t s, int32_t sp)   /* a step's splice as modulated (over the reel's; a rest
+                                                                   * stays one) */
+{
+    float v = m_prev[TGT_STEP + (t & 3u) * NSTEP + (s % NSTEP)];
+    int32_t n = (int32_t)nsplice, o;
+    if (sp < 0 || n < 2 || v == 0.0f)
+        return sp;
+    v *= (float)(n - 1);
+    o = (int32_t)(v + (v < 0.0f ? -0.5f : 0.5f));
+    return ((sp + o) % n + n) % n;
+}
+uint32_t eng_len_now(uint32_t t)
+{
+    uint32_t l = *trk_len(t & 3u);
+    return len_mod(t, l < 1u ? 1u : l > NSTEP ? NSTEP : l);
+}
 static void seq_next(float inc_unit)     /* the next step: its splice, or a rest */
 {
-    uint32_t len = G.seq_len < 1u ? 1u : G.seq_len > NSTEP ? NSTEP : G.seq_len;
+    uint32_t len = len_mod(0, G.seq_len < 1u ? 1u : G.seq_len > NSTEP ? NSTEP : G.seq_len);
     int32_t s = seq_step + 1, sp;
     if (s < 0 || s >= (int32_t)len)
         s = 0;
     seq_step = s;
     if (s == 0)
         pat_start = 1;                   /* (the pattern from its start: the loop's SYNC) */
-    sp = G.seq[s];
+    sp = step_sp_mod(0, (uint32_t)s, G.seq[s]);
     if (sp >= 0 && (uint32_t)sp < nsplice) {
         int32_t spd = G.lock[s][LK_SPEED] <= 200u ? (int32_t)G.lock[s][LK_SPEED] - LOCK_SPEED0 : splice[sp].p.speed;
         uint32_t er = G.lock[s][LK_REL] <= 100u ? G.lock[s][LK_REL] : splice[sp].p.rel;
@@ -674,7 +699,7 @@ static void mod_block(uint32_t n, float *m)
         if (i == 0u)
             lfo_out = v;
         lfo_phase[i] = p;
-        for (r = 0; r < 2u; r++)
+        for (r = 0; r < 2u && !(G.mod_off >> i & 1u); r++)   /* (off: its phase going on, nothing moved) */
             if (o->tgt[r] && o->tgt[r] < NTGT)
                 m[o->tgt[r]] += v * (float)o->dep[r] * 0.01f;
     }
@@ -695,11 +720,16 @@ static void mod_block(uint32_t n, float *m)
         }
         menv_now[i] = me_v[i];
         menv_stage[i] = me_st[i];
-        for (r = 0; r < 2u; r++)
+        for (r = 0; r < 2u && !(G.mod_off >> (4u + i) & 1u); r++)
             if (e->tgt[r] && e->tgt[r] < NTGT)
                 m[e->tgt[r]] += me_v[i] * (float)e->dep[r] * 0.01f;
     }
     trig_seen = 0;
+    {   /* GLO's MOD: every route's depth scaled (DEPTH), or nothing moved (off) */
+        float k = G.mod_all_off ? 0.0f : (float)(100 + G.mod_amt) * 0.01f;
+        for (i = 0; i < NTGT; i++)
+            m[i] *= k;
+    }
     for (i = 0; i < NTGT; i++) {
         m[i] = clampf(m[i], -2.0f, 2.0f);
         m_prev[i] = m[i];
@@ -937,7 +967,7 @@ static void vx_frame(uint32_t t, int run, const float *m, float inc_g, int first
     volatile thead_t *h = &G.th[t];
     uint8_t gate = 0, trig = 0;
     if (run && h->mode == TM_SEQ) {      /* its sequence: the clock off by its drift */
-        uint32_t len = *trk_len(t) < 1u ? 1u : *trk_len(t) > NSTEP ? NSTEP : *trk_len(t);
+        uint32_t len = len_mod(t, *trk_len(t) < 1u ? 1u : *trk_len(t) > NSTEP ? NSTEP : *trk_len(t));
         v->step_left -= 1.0f + (float)h->drift * 1e-4f;
         if (v->step_left <= 0.0f || v->step < 0) {
             int32_t s = v->step + 1, sp;
@@ -945,7 +975,7 @@ static void vx_frame(uint32_t t, int run, const float *m, float inc_g, int first
             if (s < 0 || s >= (int32_t)len)
                 s = 0;
             v->step = s;
-            sp = trk_seq(t)[s];
+            sp = step_sp_mod(t, (uint32_t)s, trk_seq(t)[s]);
             if (sp >= 0 && (uint32_t)sp < nsplice) {
                 volatile const uint8_t *lk = trk_lock(t)[s];
                 int32_t spd = lk[LK_SPEED] <= 200u ? (int32_t)lk[LK_SPEED] - LOCK_SPEED0 : splice[sp].p.speed;
@@ -965,7 +995,7 @@ static void vx_frame(uint32_t t, int run, const float *m, float inc_g, int first
         }
         gate = (uint8_t)(!v->rest && v->has && v->step_left >= v->rel_fr);
     } else if (run) {                    /* HOLD: its first step's splice, on and on */
-        int32_t sp = trk_seq(t)[0];
+        int32_t sp = step_sp_mod(t, 0u, trk_seq(t)[0]);
         v->step = -1;
         if (sp >= 0 && (uint32_t)sp < nsplice) {
             if (!v->has || v->c != (uint32_t)sp) {
@@ -1509,7 +1539,13 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 trk_pos[g->voice & 3u] = x / (float)g->L;   /* (GRAIN: its place, below) */
         }
         /* track 1: its envelope, LEVEL (muted when off and the reel plays on its own) */
-        gate_f = env * og * vg * (float)G.th[0].level * 0.01f * (G.th[0].on || held || !latched ? 1.0f : 0.0f);
+        {
+            uint32_t q;
+            for (q = 0; q < NTRACK; q++)
+                trk_gs[q] += (trk_gain[q] - trk_gs[q]) * 0.003f;
+        }
+        gate_f = env * og * vg * (float)G.th[0].level * 0.01f * trk_gs[0] *
+                 (G.th[0].on || held || !latched ? 1.0f : 0.0f);
         l = vl[0] * gate_f;
         r = vr_[0] * gate_f;
         if (lp_on) {
@@ -1523,7 +1559,7 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 float gv, ol, or_;
                 if (v->env_st == ENV_IDLE && v->env <= 0.0f)
                     continue;
-                gv = v->env * v->og * (float)G.th[t].level * 0.01f;
+                gv = v->env * v->og * (float)G.th[t].level * 0.01f * trk_gs[t];
                 ol = vl[t] * gv;
                 or_ = vr_[t] * gv;
                 if (v->lp_on) {

@@ -1,0 +1,94 @@
+# SEQ's COPY page (PRESET, the last): FROM a track, TO another or ALL, WHAT: STEPS (splices, LENGTH, ADVANCE), LOCKS
+# (the steps' own values), SETTINGS (MODE, DRIFT, PITCH, TUNE, LEVEL, PAN); ALGO's COPY asks, ALGO again does it;
+# undo takes it back; MODE (K4) FADE 3S: the target out over 1.5 s, copied halfway, in again
+#   app/build/host/reel_host app/tests/copy.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 300
+tap REC
+tap REC
+wait 300
+tap REC
+tap REC
+wait 300
+tap REC
+usbplay stop
+wait 30
+expect splices 3
+tap SEQ
+turn PRESET 1
+wait 30
+expect page 21
+turn SELECT -20
+key 0 down
+key 0 up
+key 2 down
+key 2 up
+key 1 down
+key 1 up
+turn K2 -20
+turn K2 2
+turn PRESET 1
+turn SELECT -20
+turn K1 -10
+wait 30
+expect lock_speed 40
+turn PRESET -2
+turn ALGO 9
+tap EDIT
+turn K3 4
+wait 30
+turn PRESET 9
+wait 30
+expect page 31
+expect t3seq2 2
+expect t3len 4
+expect t3lock_speed -999
+turn K2 1
+wait 30
+shot copy.png
+turn ALGO 1
+wait 500
+turn ALGO 1
+wait 1000
+expect t3seq2 3
+expect t3len 3
+expect t3lock_speed 40
+expect tune2 0
+turn K2 9
+turn K3 1
+wait 30
+shot copy_all.png
+turn ALGO 1
+wait 500
+turn ALGO 1
+wait 1000
+expect tune2 4
+expect tune4 4
+press EDIT
+tap OCT-
+release EDIT
+wait 1200
+expect tune4 0
+turn K2 -9
+turn K2 2
+turn K3 -9
+turn K4 1
+wait 30
+expect t3len 3
+turn PRESET -3
+turn K2 3
+turn PRESET 9
+wait 30
+turn ALGO 1
+wait 500
+turn ALGO 1
+wait 700
+expect t3len 3
+expect gain3 48
+shot copy_fade.png
+wait 900
+expect t3len 6
+wait 1600
+expect gain3 100

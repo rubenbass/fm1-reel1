@@ -52,17 +52,17 @@ typedef struct {
 /* ---------------------------------------------------------------- pages --- */
 enum { PG_REEL, PG_SPLICE, PG_REC, PG_ENV, PG_STEPENV, PG_MENV1, PG_MENV2, PG_LFO1, PG_LFO2, PG_LFO3, PG_LFO4,
        PG_REVERB, PG_DELAY, PG_TONE, PG_EQ, PG_GLO, PG_VOICE, PG_ARP, PG_CHORD, PG_SCALE, PG_TRACKS, PG_SEQ, PG_STEP, PG_LOOP,
-       PG_MACRO, PG_MIXER, PG_EQB, PG_MACRO2, PG_PITCH, PG_TUNE, NPAGE };   /* (TONE, VOICE, EQB: no page of their own any more: DELAY's
+       PG_MACRO, PG_MIXER, PG_EQB, PG_MACRO2, PG_PITCH, PG_TUNE, PG_MOD, PG_COPY, NPAGE };   /* (TONE, VOICE, EQB: no page of their own any more: DELAY's
                                                     * second knobs, GLOBAL's ALGO, the EQ's third; kept for MACRO) */
 enum { F_NUM, F_PCT, F_SPEED, F_SEMI, F_CENT, F_ENUM, F_TIME, F_HZ, F_ONOFF, F_STEP, F_SPLICE, F_SKEW, F_DTIME, F_TONE,
-       F_POS, F_LRATE, F_TAIL, F_DRIFT, F_DB, F_GRAIN };
+       F_POS, F_LRATE, F_TAIL, F_DRIFT, F_DB, F_GRAIN, F_MODAMT, F_TGT };
 enum { W_G, W_SP, W_UI };                /* where a value lives: the globals, the current splice, the screen's own */
 enum { SEL_NONE, SEL_SPLICE, SEL_STEP, SEL_ROUTE, SEL_BROWSE, SEL_TRACK };   /* what SELECT moves through on a page (the
                                                                  * route: K3, K4's; BROWSE: every value, MACRO's) */
 /* the functions ALGO shows and EDIT does */
 enum { FN_NONE, FN_KEYS, FN_CUT, FN_JOIN, FN_DELETE, FN_REVERT, FN_CLEARREEL, FN_ENVRESET, FN_HOLD, FN_FREEZE,
        FN_FRZONLY, FN_ARP, FN_ARPREC, FN_ARPCLR, FN_SEQ, FN_STEPCLR, FN_LOOPREC, FN_LOOPRUN, FN_LOOPCLR, FN_LSYNC,
-       FN_LRETRIG, FN_MCLEAR, FN_TRKON, FN_SYNC, FN_NUDGE, FN_TRKCLR, FN_EQFLAT, FN_MREVERT, FN_K3, NFN };
+       FN_LRETRIG, FN_MCLEAR, FN_TRKON, FN_SYNC, FN_NUDGE, FN_TRKCLR, FN_EQFLAT, FN_MREVERT, FN_K3, FN_MODON, FN_MODALL, FN_COPY, NFN };
 #define NPFN 4u                          /* functions a page has at most */
 
 typedef struct {
@@ -84,17 +84,17 @@ typedef struct {
     uint8_t fn[NPFN];                    /* FN_*: what ALGO goes through (FN_NONE: no more) */
 } page_t;
 typedef struct {
-    uint8_t button, n, pg[4];            /* B_*; its pages, in PRESET's order */
+    uint8_t button, n, pg[5];            /* B_*; its pages, in PRESET's order */
 } section_t;
 enum { SEC_HOME, SEC_ENV, SEC_LFO, SEC_FX, SEC_GLO, SEC_ARP, SEC_SEQ, SEC_MACRO, NSEC };
 static const section_t SECTIONS[NSEC] = {
     {B_HOME, 3, {PG_REEL, PG_SPLICE, PG_REC}}, {B_ENV, 4, {PG_ENV, PG_STEPENV, PG_MENV1, PG_MENV2}},
     {B_LFO, 4, {PG_LFO1, PG_LFO2, PG_LFO3, PG_LFO4}}, {B_FX, 3, {PG_REVERB, PG_DELAY, PG_EQ}},
-    {B_GLO, 3, {PG_GLO, PG_MIXER, PG_PITCH}}, {B_ARP, 3, {PG_ARP, PG_CHORD, PG_SCALE}},
-    {B_SEQ, 4, {PG_TRACKS, PG_SEQ, PG_STEP, PG_LOOP}}, {B_SEL, 2, {PG_MACRO, PG_MACRO2}}};
+    {B_GLO, 4, {PG_GLO, PG_MIXER, PG_PITCH, PG_MOD}}, {B_ARP, 3, {PG_ARP, PG_CHORD, PG_SCALE}},
+    {B_SEQ, 5, {PG_TRACKS, PG_SEQ, PG_STEP, PG_LOOP, PG_COPY}}, {B_SEL, 2, {PG_MACRO, PG_MACRO2}}};
 
 static const char *const SHAPE[NLFO_SHAPE] = {"SINE", "TRI", "SAW", "RAMP", "SQUARE", "S&H"};
-static const char *const TARGET[NTGT] = {"OFF", "SPEED", "PITCH", "SIZE", "SLIDE", "MORPH", "LEVEL", "PAN",
+static const char *const TARGET[TGT_LEN1] = {   /* (and after them: tgt_text) */"OFF", "SPEED", "PITCH", "SIZE", "SLIDE", "MORPH", "LEVEL", "PAN",
                                          "DLY TIME", "REPEATS", "DLY MIX", "HALO", "COLOR", "REV SIZE", "REV MIX",
                                          "ARP GATE", "LFO1 RATE", "LFO2 RATE", "LFO3 RATE", "LFO4 RATE", "EQ LOW",
                                          "EQ HIGH"};
@@ -117,6 +117,12 @@ static const char *const TMODE[NTMODE] = {"HOLD", "SEQ"};
 static const char *const EQN[NEQ] = {"63", "125", "250", "500", "1K", "2K", "4K", "8K"};   /* the EQ's bands (Hz) */
 static const char *const SOURCE[NSRC] = {"INPUT", "REVERB", "OUTPUT"};
 static const char *const PMODE[NPMODE] = {"TAPE", "GRAIN"};
+static const char *const CPTRK[5] = {"TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "ALL"};   /* COPY's FROM, TO */
+enum { CP_STEPS = 1, CP_LOCKS = 2, CP_SET = 4 };   /* COPY's WHAT: a set of these (1 .. 7) */
+static const char *const CPMODE[2] = {"NOW", "FADE 3S"};   /* COPY's MODE: at once, or the target out, copied, in */
+static const char *const CPWHAT[8] = {"-", "STEPS", "LOCKS", "STEPS+LOCKS", "SETTINGS", "STEPS+SET", "LOCKS+SET", "ALL"};
+static const char *const CPWHAT_K[8] = {"-", "STEPS", "LOCKS", "ST+LK", "SET", "ST+SET", "LK+SET", "ALL"};   /* (on its
+                                                                                       * knob: short; by the arrow: in full) */
 static const char *const PALL[NPALL] = {"TRACKS", "ALL TAPE", "ALL GRAIN"};
 
 #define GP(f) W_G, (uint16_t)offsetof(glob_t, f)
@@ -126,13 +132,13 @@ static const char *const PALL[NPALL] = {"TRACKS", "ALL TAPE", "ALL GRAIN"};
 #define LFO_PAGE(nm, i)                                                                                        \
     {nm, SEC_LFO, SEL_ROUTE,                                                                                   \
      {{"RATE", GL(i, rate), 0, 100, F_LRATE, 0}, {"SHAPE", GL(i, shape), 0, NLFO_SHAPE - 1, F_ENUM, SHAPE},     \
-      {"TARGET", GL(i, tgt), 0, NTGT - 1, F_ENUM, TARGET, 1}, {"DEPTH", GL(i, dep), -100, 100, F_SEMI, 0, 1}}, \
-     {FN_LSYNC, FN_LRETRIG, FN_NONE}}
+      {"TARGET", GL(i, tgt), 0, NTGT - 1, F_TGT, 0, 1}, {"DEPTH", GL(i, dep), -100, 100, F_SEMI, 0, 1}}, \
+     {FN_LSYNC, FN_LRETRIG, FN_MODON}}
 #define MENV_PAGE(nm, i)                                                                                       \
     {nm, SEC_ENV, SEL_ROUTE,                                                                                   \
      {{"ATTACK", GM(i, att), 0, 100, F_TIME, 0}, {"DECAY", GM(i, dec), 0, 100, F_TIME, 0},                     \
-      {"TARGET", GM(i, tgt), 0, NTGT - 1, F_ENUM, TARGET, 1}, {"DEPTH", GM(i, dep), -100, 100, F_SEMI, 0, 1}}, \
-     {FN_NONE, FN_NONE, FN_NONE}}
+      {"TARGET", GM(i, tgt), 0, NTGT - 1, F_TGT, 0, 1}, {"DEPTH", GM(i, dep), -100, 100, F_SEMI, 0, 1}}, \
+     {FN_MODON, FN_NONE, FN_NONE}}
 #define NONE {0, 0, 0, 0, 0, 0, 0}
 #define UI_SEQSP 1u                      /* (W_UI: the step's splice) */
 #define UI_START 10u                     /* (W_UI: the splice's start, its end: SPLICE's own handling) */
@@ -149,7 +155,11 @@ static const char *const PALL[NPALL] = {"TRACKS", "ALL TAPE", "ALL GRAIN"};
 #define UI_LOOPRUN 21u
 #define UI_TPMODE 22u
 #define UI_CURSOR 23u
-#define UI_TTUNE 24u                     /* (W_UI: the track's TUNE, semitones) */                    /* (W_UI: RECORD's, SPLICE's CURSOR: rec_cursor) */                    /* (W_UI: the track's PITCH, TAPE or GRAIN) */                   /* (W_UI: the note loop playing, LOOP's K4) */
+#define UI_TTUNE 24u                     /* (W_UI: the track's TUNE, semitones) */
+#define UI_CPFROM 25u                    /* (W_UI: COPY's FROM, TO, WHAT: the screen's own) */
+#define UI_CPTO 26u
+#define UI_CPWHAT 27u
+#define UI_CPMODE 28u                    /* (W_UI: RECORD's, SPLICE's CURSOR: rec_cursor) */                    /* (W_UI: the track's PITCH, TAPE or GRAIN) */                   /* (W_UI: the note loop playing, LOOP's K4) */
 static const page_t PAGES[NPAGE] = {
     {"REEL", SEC_HOME, SEL_SPLICE,
      {{"SPEED", SP(speed), -100, 100, F_SPEED, 0}, {"SIZE", SP(size), 0, 100, F_NUM, 0},
@@ -248,6 +258,13 @@ static const page_t PAGES[NPAGE] = {
     {"TRACKS", SEC_SEQ, SEL_TRACK,       /* (TRACKS' K3 when ALGO's K3 says TUNE; kept for MACRO) */
      {{"TUNE", W_UI, UI_TTUNE, -24, 24, F_SEMI, 0, 0, 1}, NONE, NONE, NONE},
      {FN_NONE, FN_NONE, FN_NONE}},
+    {"MOD", SEC_GLO, SEL_NONE,           /* every modulation: its depth scaled, or off (each LFO's, MOD ENV's own: their pages) */
+     {{"DEPTH", GP(mod_amt), -100, 100, F_MODAMT, 0}, NONE, NONE, NONE},
+     {FN_MODALL, FN_NONE, FN_NONE}},
+    {"COPY", SEC_SEQ, SEL_NONE,          /* a track's steps, their own values, its settings onto another (or all others) */
+     {{"FROM", W_UI, UI_CPFROM, 0, 3, F_ENUM, CPTRK}, {"TO", W_UI, UI_CPTO, 0, 4, F_ENUM, CPTRK},
+      {"WHAT", W_UI, UI_CPWHAT, 1, 7, F_ENUM, CPWHAT_K}, {"MODE", W_UI, UI_CPMODE, 0, 1, F_ENUM, CPMODE}},
+     {FN_COPY, FN_NONE, FN_NONE}},
 };
 #define PAGES_SEC(pg) (PAGES[pg].sec)
 static uint32_t sec_pos(uint32_t pg)     /* a page's place in its section (PRESET) */
@@ -263,7 +280,7 @@ static uint32_t sec_pos(uint32_t pg)     /* a page's place in its section (PRESE
 static int fn_asks(uint32_t f)
 {
     return f == FN_DELETE || f == FN_REVERT || f == FN_CLEARREEL || f == FN_LOOPCLR || f == FN_ENVRESET ||
-           f == FN_STEPCLR || f == FN_MCLEAR || f == FN_TRKCLR || f == FN_EQFLAT;
+           f == FN_STEPCLR || f == FN_MCLEAR || f == FN_TRKCLR || f == FN_EQFLAT || f == FN_COPY;
 }
 
 /* ------------------------------------------------------------------- UI --- */
@@ -301,6 +318,9 @@ static struct {
     uint32_t enc_t;                      /* the turn before (ms): fast turns go further */
     uint8_t keys_pitch;                  /* HOME's pages: the keys play the splice's pitch (KEYS), not the splices */
     uint8_t k3_tune;                     /* TRACKS' K3: TUNE (semitones), else PITCH (TAPE / GRAIN) */
+    uint8_t cp_from, cp_to, cp_what;     /* COPY: from track (0..3), to track (0..3; 4 every other), CP_* */
+    uint8_t cp_fade, cp_done;            /* COPY's MODE: FADE 3S; (a fade's copy made) */
+    uint32_t cp_t;                       /* a fading copy: since (ms), 0 none */
     uint8_t dummy;
     int32_t key;                         /* the key played last (-1 none) */
     uint8_t peak[WAVE_W];
@@ -309,7 +329,7 @@ static struct {
     uint8_t set_dirty, redraw;
     uint32_t cpu_until, cpu_v;           /* the CPU at 75 % or more: shown (red, at the bottom) until; its highest */
     uint32_t lit_keys, mid_keys;         /* the keys' LEDs, as last set */
-} ui = {.key = -1};
+} ui = {.key = -1, .cp_to = 1, .cp_what = CP_STEPS | CP_LOCKS};
 
 static uint32_t prm_page(const prm_t *p)   /* the page a value is on (they all live in PAGES) */
 {
@@ -331,6 +351,10 @@ static volatile uint8_t *prm_ptr(const prm_t *p)
         case UI_TLEVEL: return &G.th[t].level;
         case UI_TPMODE: return &G.th[t].pmode;
         case UI_TTUNE: return (volatile uint8_t *)&G.th[t].tune;
+        case UI_CPFROM: return &ui.cp_from;
+        case UI_CPTO: return &ui.cp_to;
+        case UI_CPWHAT: return &ui.cp_what;
+        case UI_CPMODE: return &ui.cp_fade;
         case UI_TPAN: return (volatile uint8_t *)&G.th[t].pan;
         case UI_TLEN: return trk_len(t);
         case UI_TADV: return trk_adv(t);
@@ -461,6 +485,39 @@ static void pos_text(uint32_t at, uint32_t rate, char *b)   /* a place in the re
     ms_text(ms, b);
 }
 
+static void int_text(int32_t v, char *b);
+static void text_cat(char *d, const char *s);
+static void tgt_text(uint32_t v, char *b)   /* a modulation target's name: "PITCH", "T2 LEN" (its LENGTH), "T2S5" (its
+                                             * step 5's splice): short, a knob's column wide */
+{
+    char n[8];
+    b[0] = 0;
+    if (v < TGT_LEN1) {
+        text_cat(b, TARGET[v]);
+    } else if (v < TGT_STEP) {
+        n[0] = 'T', n[1] = (char)('1' + v - TGT_LEN1), n[2] = 0;
+        text_cat(b, n);
+        text_cat(b, " LEN");
+    } else if (v < NTGT) {
+        n[0] = 'T', n[1] = (char)('1' + (v - TGT_STEP) / NSTEP), n[2] = 'S', n[3] = 0;
+        text_cat(b, n);
+        int_text((int32_t)((v - TGT_STEP) % NSTEP) + 1, n);
+        text_cat(b, n);
+    }
+}
+static int tgt_ok(uint32_t v)            /* a target to offer: every one but the steps a track does not play (past its
+                                          * LENGTH; a HOLD track: but its first; track 1 held: none) */
+{
+    uint32_t t, st;
+    if (v < TGT_STEP)
+        return 1;
+    if (v >= NTGT)
+        return 0;
+    t = (v - TGT_STEP) / NSTEP, st = (v - TGT_STEP) % NSTEP;
+    if (t ? G.th[t].mode == TM_SEQ : G.seq_on)
+        return st < *trk_len(t);
+    return t && st == 0u;
+}
 static void val_text(const prm_t *p, int32_t v, char *b);
 static void prm_text(const prm_t *p, char *b)
 {
@@ -526,6 +583,11 @@ static void val_text(const prm_t *p, int32_t v, char *b)   /* a value as its pag
         text_cat(b, "%");
         break;
     }
+    case F_TGT: tgt_text((uint32_t)v, b); break;
+    case F_MODAMT:                       /* GLO's MOD DEPTH: 0 .. 200 % */
+        int_text(100 + v, b);
+        text_cat(b, "%");
+        break;
     case F_GRAIN:                        /* GRAIN's grains: 20 .. 320 ms */
         ms_text(80.0f * fm_exp2f(((float)v - 50.0f) * 0.04f), b);
         break;
@@ -797,7 +859,8 @@ static int glob_valid(void)              /* every value in its range (a load) */
     for (k = 0; k < NSTEP; k++)
         if (G.seq[k] < -1 || G.seq[k] >= (int8_t)NSPLICE)
             return 0;
-    if (G.seq_on > 1u || G.arp_on > 1u || G.hold > 1u || G.rfreeze >= NFRZ)   /* (the functions' switches) */
+    if (G.seq_on > 1u || G.arp_on > 1u || G.hold > 1u || G.rfreeze >= NFRZ || G.mod_all_off > 1u)   /* (the
+                                                                                         * functions' switches) */
         return 0;
     for (k = 0; k < NLFO; k++)           /* the LFOs, the mod envelopes, the macros */
         if (G.lfo[k].rate > 100u || G.lfo[k].shape >= NLFO_SHAPE || G.lfo[k].sync > 1u || G.lfo[k].retrig > 1u ||
@@ -1339,6 +1402,11 @@ static void peaks_update(void)           /* the reel's columns, as far as it is 
 /* ----------------------------------------------------------------- input --- */
 static void page_to(uint32_t pg)        /* (a question asked goes with its page) */
 {
+    if (pg == PG_COPY && ui.page != PG_COPY) {   /* COPY: from the track the SEQ pages edit */
+        ui.cp_from = (uint8_t)(ui.track % NTRACK);
+        if (ui.cp_to == ui.cp_from)
+            ui.cp_to = (uint8_t)((ui.cp_from + 1u) % NTRACK);
+    }
     ui.page = (uint8_t)pg;
     ui.sec_last[PAGES[pg].sec] = (uint8_t)pg;
     ui.ask_fn = 0;
@@ -1392,6 +1460,11 @@ static void reel_keys(uint32_t *orig, uint32_t *pitched)   /* the keys at a spli
 }
 
 /* ---------------------------------------------------------------- MACRO --- */
+static int32_t mod_bit(uint32_t pg)      /* a modulator's page: its bit in G.mod_off (-1: not one) */
+{
+    return pg >= PG_LFO1 && pg <= PG_LFO4 ? (int32_t)(pg - PG_LFO1)
+         : pg == PG_MENV1 || pg == PG_MENV2 ? 4 + (int32_t)(pg - PG_MENV1) : -1;
+}
 static int is_mpage(uint32_t pg) { return pg == PG_MACRO || pg == PG_MACRO2; }
 static volatile macro_t *mc_at(uint32_t i)   /* MACRO's knob i (0..3), MACRO 2's (4..7) */
 {
@@ -1502,7 +1575,8 @@ static void gl_make(void)                /* (once) which bytes of the settings g
     for (pg = 0; pg < NPAGE; pg++)
         for (k = 0; k < 4u; k++) {
             const prm_t *q = &PAGES[pg].k[k];
-            if (!q->name || q->where != W_G || q->fmt == F_ENUM || q->fmt == F_ONOFF || q->fmt == F_STEP)
+            if (!q->name || q->where != W_G || q->fmt == F_ENUM || q->fmt == F_ONOFF || q->fmt == F_STEP ||
+                q->fmt == F_TGT)
                 continue;
             for (r = 0; r < (q->rt ? 2u : 1u); r++)
                 gl_mark(q->off + r * q->rt, q->lo < 0);
@@ -2029,10 +2103,74 @@ static void fn_text(uint32_t f, char *b)   /* its name, with its state */
     case FN_EQFLAT: text_cat(b, "FLAT"); break;
     case FN_MREVERT: text_cat(b, "REVERT TO SAVED"); break;
     case FN_K3: text_cat(b, ui.k3_tune ? "K3: TUNE" : "K3: PITCH MODE"); break;
+    case FN_COPY: {                      /* "COPY 1 > 3", "COPY 2 > ALL" */
+        char n[4] = {(char)('1' + ui.cp_from % NTRACK), 0, 0, 0};
+        text_cat(b, "COPY ");
+        text_cat(b, n);
+        text_cat(b, " > ");
+        n[0] = ui.cp_to >= NTRACK ? 0 : (char)('1' + ui.cp_to);
+        text_cat(b, ui.cp_to >= NTRACK ? "ALL" : n);
+        break;
+    }
+    case FN_MODON:
+        text_cat(b, mod_bit(ui.page) >= 4 ? "MOD ENV: " : "LFO: ");
+        text_cat(b, mod_bit(ui.page) >= 0 && G.mod_off >> mod_bit(ui.page) & 1u ? "OFF" : "ON");
+        break;
+    case FN_MODALL: text_cat(b, G.mod_all_off ? "ALL MOD: OFF" : "ALL MOD: ON"); break;
     default: break;
     }
 }
 
+static void track_copy(uint32_t f, uint32_t t, uint32_t what)   /* COPY: track f's onto track t (CP_*) */
+{
+    uint32_t i, k;
+    if (what & CP_STEPS) {               /* its steps' splices (and rests), LENGTH, ADVANCE */
+        for (i = 0; i < NSTEP; i++)
+            trk_seq(t)[i] = trk_seq(f)[i];
+        *trk_len(t) = *trk_len(f);
+        *trk_adv(t) = *trk_adv(f);
+    }
+    if (what & CP_LOCKS)                 /* the steps' own values (ENV, SPEED, SIZE, PITCH) */
+        for (i = 0; i < NSTEP; i++)
+            for (k = 0; k < NLOCK; k++)
+                trk_lock(t)[i][k] = trk_lock(f)[i][k];
+    if (what & CP_SET) {                 /* MODE, DRIFT, PITCH (TAPE / GRAIN), TUNE, LEVEL, PAN (not on / off) */
+        uint8_t mode = f ? G.th[f].mode : (G.seq_on ? TM_SEQ : TM_HOLD);
+        if (t)
+            G.th[t].mode = mode;
+        else
+            G.seq_on = (uint8_t)(mode == TM_SEQ);
+        G.th[t].drift = G.th[f].drift;
+        G.th[t].pmode = G.th[f].pmode;
+        G.th[t].tune = G.th[f].tune;
+        G.th[t].level = G.th[f].level;
+        G.th[t].pan = G.th[f].pan;
+    }
+}
+static void copy_do(void)                /* COPY: FROM onto TO, or every other track */
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++)
+        if (t != ui.cp_from % NTRACK && (ui.cp_to >= NTRACK || t == ui.cp_to))
+            track_copy(ui.cp_from % NTRACK, t, ui.cp_what);
+    ui.set_dirty = 1;
+}
+static void copy_fade(uint32_t now)      /* (each frame) a fading copy: the target out, copied halfway, in again */
+{
+    uint32_t e = now - ui.cp_t, t;
+    float g = e < 1500u ? 1.0f - (float)e / 1500.0f : e < 3000u ? (float)(e - 1500u) / 1500.0f : 1.0f;
+    if (e >= 1500u && !ui.cp_done) {
+        copy_do();
+        ui.cp_done = 1;
+    }
+    for (t = 0; t < NTRACK; t++)
+        trk_gain[t] = t != ui.cp_from % NTRACK && (ui.cp_to >= NTRACK || t == ui.cp_to) ? g : 1.0f;
+    if (e >= 3000u) {
+        ui.cp_t = 0;
+        app_say("COPIED", CPWHAT[ui.cp_what & 7u]);
+    }
+    ui.redraw = 1;
+}
 static void gl_copy_now(void)            /* bk_g, bk_sp: the settings, the splices as they are now (a glide's way) */
 {
     uint32_t i;
@@ -2347,6 +2485,33 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
     case FN_MREVERT:
         macro_revert(now);
         break;
+    case FN_MODON: {                     /* this LFO, this MOD ENV: on or off (its settings kept) */
+        int32_t bit = mod_bit(ui.page);
+        if (bit >= 0) {
+            G.mod_off ^= (uint8_t)(1u << bit);
+            ui.set_dirty = 1;
+            app_say(bit >= 4 ? "MOD ENV" : "LFO", G.mod_off >> bit & 1u ? "OFF" : "ON");
+        }
+        break;
+    }
+    case FN_MODALL:                      /* every modulation on or off */
+        G.mod_all_off ^= 1u;
+        ui.set_dirty = 1;
+        app_say("ALL MOD", G.mod_all_off ? "OFF" : "ON");
+        break;
+    case FN_COPY:                        /* COPY's FROM onto TO (every other track: ALL), WHAT says what; NOW, or
+                                          * FADE 3S: the target out over 1.5 s, copied, in again over 1.5 s */
+        if (ui.cp_from % NTRACK == ui.cp_to) {
+            app_say("COPY", "FROM IS TO");
+        } else if (ui.cp_fade) {
+            ui.cp_t = now ? now : 1u;
+            ui.cp_done = 0;
+            app_say("COPY", "FADING");
+        } else {
+            copy_do();
+            app_say("COPIED", CPWHAT[ui.cp_what & 7u]);
+        }
+        break;
     case FN_K3:                          /* TRACKS' K3: the track's TUNE, or its PITCH (TAPE / GRAIN) */
         ui.k3_tune ^= 1u;
         app_say("K3", ui.k3_tune ? "TUNE" : "PITCH MODE");
@@ -2373,6 +2538,8 @@ static int fn_on(uint32_t f, uint32_t pg)   /* a switch's state (the key's LED: 
     switch (f) {
     case FN_KEYS: return ui.keys_pitch;
     case FN_K3: return ui.k3_tune;
+    case FN_MODON: return mod_bit(pg) >= 0 && !(G.mod_off >> mod_bit(pg) & 1u);
+    case FN_MODALL: return !G.mod_all_off;
     case FN_HOLD: return G.hold;
     case FN_FREEZE: return G.rfreeze == FRZ_ON;
     case FN_FRZONLY: return G.rfreeze == FRZ_ONLY;
@@ -2907,7 +3074,16 @@ static void input(void)
             e *= a >= 3u ? 4 : a == 2u ? 3 : now - ui.enc_t < 50u ? 2 : 1;
             ui.enc_t = now;
         }
-        prm_set(p, prm_get(p) + (p->fmt == F_ENUM || p->fmt == F_ONOFF || p->fmt == F_STEP ? (e > 0 ? 1 : -1) : e));
+        if (p->fmt == F_TGT) {           /* a target: the next one offered (steps not played skipped) */
+            int32_t v = prm_get(p), d = e > 0 ? 1 : -1;
+            do
+                v += d;
+            while (v >= 0 && v < (int32_t)NTGT && !tgt_ok((uint32_t)v));
+            if (v >= 0 && v < (int32_t)NTGT)
+                prm_set(p, v);
+        } else {
+            prm_set(p, prm_get(p) + (p->fmt == F_ENUM || p->fmt == F_ONOFF || p->fmt == F_STEP ? (e > 0 ? 1 : -1) : e));
+        }
         if (ui.step >= *trk_len(ui.track))   /* the step edited stays within the track's sequence */
             ui.step = (uint8_t)(*trk_len(ui.track) ? *trk_len(ui.track) - 1u : 0u);
         if (p->where == W_G)
@@ -3090,16 +3266,18 @@ static void anim_draw(uint32_t t)        /* t: ms since SAVE */
 /* a value an LFO or a mod envelope moves: where it is now (pink, moving), where it was set (green) */
 #define C_MOD RGB(255, 95, 185)
 #define C_SET RGB(80, 220, 120)
-static int tgt_on(uint32_t tg)           /* a route on it (a depth) */
+static int tgt_on(uint32_t tg)           /* a route on it (a depth; its modulator on; MOD on, its DEPTH above 0) */
 {
     uint32_t i, r;
+    if (G.mod_all_off || G.mod_amt <= -100)
+        return 0;
     for (i = 0; i < NLFO; i++)
         for (r = 0; r < 2u; r++)
-            if (G.lfo[i].tgt[r] == tg && G.lfo[i].dep[r])
+            if (G.lfo[i].tgt[r] == tg && G.lfo[i].dep[r] && !(G.mod_off >> i & 1u))
                 return 1;
     for (i = 0; i < NMENV; i++)
         for (r = 0; r < 2u; r++)
-            if (G.menv[i].tgt[r] == tg && G.menv[i].dep[r])
+            if (G.menv[i].tgt[r] == tg && G.menv[i].dep[r] && !(G.mod_off >> (4u + i) & 1u))
                 return 1;
     return 0;
 }
@@ -3176,7 +3354,8 @@ static int graph_page(void)
            (ui.page >= PG_LFO1 && ui.page <= PG_LFO4) || ui.page == PG_TRACKS || ui.page == PG_EQ ||
            ui.page == PG_SEQ || ui.page == PG_STEP || ui.page == PG_DELAY || ui.page == PG_REVERB ||
            ui.page == PG_GLO || ui.page == PG_MIXER || is_mpage(ui.page) || ui.page == PG_ARP ||
-           ui.page == PG_CHORD || ui.page == PG_SCALE || ui.page == PG_PITCH || ui.page == PG_LOOP;
+           ui.page == PG_CHORD || ui.page == PG_SCALE || ui.page == PG_PITCH || ui.page == PG_LOOP ||
+           ui.page == PG_MOD || ui.page == PG_COPY;
 }
 static int graph_moves(void)             /* (still ones: drawn when something changes) */
 {
@@ -3202,7 +3381,11 @@ static void route_text(const uint8_t *tgt, const int8_t *dep, uint32_t r, char *
     char n[8];
     b[0] = 0;
     text_cat(b, r ? "2 " : "1 ");
-    text_cat(b, TARGET[tgt[r] < NTGT ? tgt[r] : 0u]);
+    {
+        char tn[20];
+        tgt_text(tgt[r] < NTGT ? tgt[r] : 0u, tn);
+        text_cat(b, tn);
+    }
     if (tgt[r]) {
         text_cat(b, " ");
         signed_text(dep[r], n);
@@ -3252,55 +3435,6 @@ static void env_graph(uint32_t a, uint32_t d, uint32_t su, uint32_t rl, int adsr
         cv_rect(dx - 2, bot - (int32_t)(l * (float)h) - 2, 5, 5, C_WHITE);
     }
 }
-static void tracks_draw(void)            /* TRACKS: a lane each: its steps (the one playing lit) or its splice held (where it is), its
-                                          * drift; the track chosen bright, one off dim */
-{
-    uint32_t t;
-    char n[12];
-    for (t = 0; t < NTRACK; t++) {
-        int32_t y = (int32_t)t * 18, ps;
-        int on = G.th[t].on, mode = t ? G.th[t].mode : G.seq_on;
-        uint16_t lab = t == ui.track ? C_WHITE : on ? C_GRAY : C_DIM;
-        uint32_t len = *trk_len(t) < 1u ? 1u : *trk_len(t) > NSTEP ? NSTEP : *trk_len(t), k;
-        if (t == ui.track)
-            cv_rect(0, y, 240, 17, C_LINE);
-        n[0] = (char)('1' + t), n[1] = 0;
-        cv_text(3, y + 1, &FONT_XS, n, lab);
-        ps = t ? trk_step[t] : (latched && G.seq_on ? seq_step : -1);
-        if (mode == TM_SEQ) {
-            int32_t w = (int32_t)(176u / len);
-            for (k = 0; k < len; k++)
-                cv_rect(16 + (int32_t)k * w, y + 4, w - 1, 10,
-                        (int32_t)k == ps && on ? C_HI : trk_seq(t)[k] < 0 ? C_BLACK : on ? C_GRAY : C_DIM);
-        } else {                         /* held: its splice, a dot where it is */
-            float pos = t ? trk_pos[t] : 0.0f;
-            if (!t && nsplice) {
-                uint32_t a = splice[cur < nsplice ? cur : 0u].start, b = cur + 1u < nsplice ? splice[cur + 1u].start : reel_len;
-                pos = b > a && playhead >= a && playhead < b ? (float)(playhead - a) / (float)(b - a) : 0.0f;
-            }
-            cv_rect(16, y + 8, 176, 2, on ? C_GRAY : C_DIM);
-            if (on && latched)
-                cv_rect(16 + (int32_t)(pos * 172.0f), y + 4, 4, 10, C_HI);
-        }
-        {   /* its pitch off its splice's (track 1: a key, the ARP, the loop, its TUNE; the others: their TUNE, the keys
-             * with KEYS TO): pink */
-            int32_t pn = t ? G.th[t].tune + ((G.keys_to ? G.keys_to : 1u) >> t & 1u ? keys_pitch : 0) : play_note;
-            if (pn) {
-                signed_text(pn, n);
-                cv_text(192 - text_w(&FONT_XS, n), y + 1, &FONT_XS, n, C_MOD);
-            }
-        }
-        {   /* its drift */
-            int32_t d = G.th[t].drift;
-            uint32_t a = (uint32_t)(d < 0 ? -d : d);
-            n[0] = 0;
-            text_cat(n, d < 0 ? "-" : "+");
-            fixed_text(a, n + 1);
-            cv_text(198, y + 1, &FONT_XS, n, d ? (on ? C_HI : C_DIM) : C_DIM);
-        }
-    }
-}
-
 static void eq_draw(void)                /* the EQ: its curve, 20 Hz .. 20 kHz across, +-12 dB; its bands, the four on the
                                           * knobs bright */
 {
@@ -3352,7 +3486,7 @@ static int32_t step_val(uint32_t st, uint32_t idx, int *own)
 static void steps_draw(void)             /* SEQUENCE, STEP: a column a step: its splice, SPEED, PITCH, SIZE, envelope (its
                                           * own bright, its splice's grey); the one playing lit, the one edited framed */
 {
-    uint32_t len = *trk_len(ui.track) < 1u ? 1u : *trk_len(ui.track) > NSTEP ? NSTEP : *trk_len(ui.track), i;
+    uint32_t len = eng_len_now(ui.track), i;   /* (as modulated: what plays) */
     int32_t w = (int32_t)(232u / len), ps = ui.track ? trk_step[ui.track] : seq_step;
     char t[8];
     if (w > 28)
@@ -3370,8 +3504,8 @@ static void steps_draw(void)             /* SEQUENCE, STEP: a column a step: its
             cv_text(x + (w - 1 - text_w(&FONT_XS, "-")) / 2, 1, &FONT_XS, "-", C_DIM);
             continue;
         }
-        int_text(sp + 1, t);
-        cv_text(x + (w - 1 - text_w(&FONT_XS, t)) / 2, 1, &FONT_XS, t, C_WHITE);
+        int_text(sp + 1, t);             /* (past its LENGTH, the modulation's: grey) */
+        cv_text(x + (w - 1 - text_w(&FONT_XS, t)) / 2, 1, &FONT_XS, t, i < *trk_len(ui.track) ? C_WHITE : C_GRAY);
         v = step_val(i, LK_SPEED, &own); /* SPEED: a bar (backwards: from the right) */
         q = (w - 3) * (v < 0 ? -v : v) / 100;
         cv_rect(x + 1, 19, w - 3, 3, C_LINE);
@@ -3503,6 +3637,181 @@ static void keys_draw(void)              /* CHORD: its tones on two octaves (the
         text_cat(t, NOTE[r]);
         cv_text(8, 0, &FONT_XS, t, C_GRAY);
     }
+}
+static void trk_tag(uint32_t t, char *n)   /* a track's settings, short: "1 SEQ T+4" */
+{
+    char m[6];
+    n[0] = (char)('1' + t), n[1] = ' ', n[2] = 0;
+    text_cat(n, (t ? G.th[t].mode == TM_SEQ : G.seq_on) ? "SEQ " : "HOLD ");
+    text_cat(n, G.th[t].pmode == PM_GRAIN ? "G" : "T");
+    if (G.th[t].tune) {
+        signed_text(G.th[t].tune, m);
+        text_cat(n, m);
+    }
+}
+#define COPY_H 104                       /* (TRACKS', COPY's picture: the graph's 72 rows and the 32 below them) */
+/* a track as a double helix, turning: a SEQ track's base pairs its steps (a bead a step's own values, the step playing
+ * lit), a HOLD track's its held splice's waveform; PAN the side it is filled on. ca, cb: the strand in front, behind;
+ * pair, bead: their colours (0: none) */
+static void helix_lane(uint32_t t, int32_t cy, uint16_t ca, uint16_t cb, uint16_t pair, uint16_t bead)
+{
+    const int32_t x0 = 14, x1 = 178, amp = 9;
+    const float k = 2.0f * FM_TWO_PI / (float)(x1 - x0);   /* (two turns across) */
+    float tp = (float)(plat_ms() % 6283u) * 0.001f + (float)t * 0.8f;   /* (each its own turn) */
+    float pn = (float)G.th[t].pan * 0.01f;   /* PAN: the side the helix is filled on (centre: all of it) */
+    int32_t x, pya = 0, pyb = 0;
+    if (cy < -20 || cy > 72 + 20)
+        return;                          /* (not on this canvas) */
+#define PANFILL(xx) fm_minf(1.0f, fm_maxf(0.0f, 1.0f + pn * (2.0f * (float)((xx) - x0) / (float)(x1 - x0) - 1.0f)))
+    if (t ? G.th[t].mode == TM_SEQ : G.seq_on) {   /* SEQ: a twist a step (its lobes count them), breathing in place;
+                                                     * its base pairs in its lobe (a rest: none), the one playing lit */
+        uint32_t len = eng_len_now(t), i;   /* (as modulated: what plays) */
+        float seg = (float)(x1 - x0) / (float)len, kk = FM_TWO_PI * 0.5f / seg;
+        float br = 0.78f + 0.22f * fm_cosf(tp);   /* (breathing) */
+        int32_t ps = t ? trk_step[t] : (latched && G.seq_on ? seq_step : -1);
+        for (x = x0 + 1; pair && x < x1; x += 3) {
+            int32_t st = (int32_t)((float)(x - x0) / seg);
+            int32_t h = (int32_t)(fm_sinf((float)(x - x0) * kk) * (float)amp * br * PANFILL(x));
+            if (st >= (int32_t)len || trk_seq(t)[st] < 0 || !h)
+                continue;
+            cv_line(x, cy - h, x, cy + h, st == ps ? C_WHITE : pair);
+        }
+        for (i = 0; i < len && bead; i++) {   /* a step's own values: a bead mid-lobe */
+            int32_t xs = x0 + (int32_t)(((float)i + 0.5f) * seg), o, own = 0;
+            for (o = 0; o < (int32_t)NLOCK; o++)
+                own |= trk_lock(t)[i][o] != LOCK_NONE;
+            if (own)
+                cv_rect(xs - 1, cy - (int32_t)((float)amp * br * (i & 1u ? -1.0f : 1.0f)) - 1, 3, 3, bead);
+        }
+        for (x = x0; x <= x1; x += 2) {  /* the strands: crossing at each step's edge, the one in front by turns */
+            float sn = fm_sinf((float)(x - x0) * kk) * br;
+            int32_t ya = cy - (int32_t)(sn * (float)amp), yb = cy + (int32_t)(sn * (float)amp);
+            int odd = (int32_t)((float)(x - x0) / seg) & 1;
+            if (x > x0) {
+                cv_line(x - 2, pya, x, ya, odd ? cb : ca);
+                cv_line(x - 2, pyb, x, yb, odd ? ca : cb);
+            }
+            pya = ya, pyb = yb;
+        }
+        return;
+    }
+    if (pair) {                          /* HOLD: the held splice's waveform, the base pairs as long as it is loud */
+        int32_t sp = t ? trk_seq(t)[0] : (int32_t)(cur < nsplice ? cur : 0u);
+        uint32_t s0, s1;
+        if (sp >= 0 && (uint32_t)sp < nsplice && reel_len) {
+            splice_bounds((uint32_t)sp, &s0, &s1);
+            for (x = x0 + 1; x < x1 && s1 > s0; x += 2) {
+                uint32_t a = s0 + (uint32_t)((uint64_t)(x - x0) * (s1 - s0) / (uint32_t)(x1 - x0));
+                uint32_t b = s0 + (uint32_t)((uint64_t)(x - x0 + 2) * (s1 - s0) / (uint32_t)(x1 - x0)), q, mx = 0;
+                uint32_t st = (b > a ? b - a : 1u) / 16u + 1u;
+                float lv;
+                int32_t h;
+                for (q = a; q < b && q < reel_len; q += st) {
+                    uint32_t v = (uint32_t)(reel[q] < 0 ? -reel[q] : reel[q]);
+                    mx = v > mx ? v : mx;
+                }
+                lv = (float)mx * (1.6f / 32768.0f);
+                h = (int32_t)(fm_sinf(tp + (float)(x - x0) * k) * (float)amp * (lv > 1.0f ? 1.0f : lv) * PANFILL(x));
+                if (h)
+                    cv_line(x, cy - h, x, cy + h, pair);
+            }
+        }
+    }
+#undef PANFILL
+    for (x = x0; x <= x1; x += 2) {      /* the strands over them: the one in front bright */
+        float sn = fm_sinf(tp + (float)(x - x0) * k), cs = fm_cosf(tp + (float)(x - x0) * k);
+        int32_t ya = cy - (int32_t)(sn * (float)amp), yb = cy + (int32_t)(sn * (float)amp);
+        if (x > x0) {
+            cv_line(x - 2, pya, x, ya, cs > 0.0f ? ca : cb);
+            cv_line(x - 2, pyb, x, yb, cs > 0.0f ? cb : ca);
+        }
+        pya = ya, pyb = yb;
+    }
+}
+static void tracks4_draw(int32_t yo)     /* TRACKS: the four tracks as helices, a lane each; the track chosen orange,
+                                          * one off dim; its drift, its pitch at the right (yo: rows above, see COPY_H) */
+{
+    uint32_t t;
+    char n[12];
+    for (t = 0; t < NTRACK; t++) {
+        int32_t cy = (int32_t)t * (COPY_H / 4) + 13 - yo, d = G.th[t].drift, pn;
+        int sel = t == ui.track, on = G.th[t].on || !t;
+        uint16_t ca = sel ? C_HI : on ? RGB(150, 150, 158) : C_DIM, cb = sel ? RGB(110, 70, 15) : on ? C_DIM : C_LINE;
+        helix_lane(t, cy, ca, cb, on ? (sel ? RGB(200, 150, 60) : RGB(105, 105, 113)) : C_LINE, sel ? RGB(255, 150, 40) : 0);
+        n[0] = (char)('1' + t), n[1] = 0;
+        cv_text(2, cy - 7, &FONT_XS, n, sel ? C_WHITE : on ? C_GRAY : C_DIM);
+        n[0] = 0;                        /* its drift */
+        text_cat(n, d < 0 ? "-" : "+");
+        fixed_text((uint32_t)(d < 0 ? -d : d), n + 1);
+        cv_text(184, cy - 12, &FONT_XS, n, d ? (on ? C_HI : C_DIM) : C_DIM);
+        {   /* its pitch's way, as it plays (GLOBAL's PITCH page can set all): TAPE two reels, GRAIN a few grains */
+            int gr = G.pitch_all == PA_GRAIN || (G.pitch_all == PA_TRACKS && G.th[t].pmode == PM_GRAIN);
+            uint16_t c = sel ? C_HI : on ? C_GRAY : C_DIM;
+            int32_t ix = 221, iy = cy - 9;
+            if (gr) {                    /* grains: a scatter of dots */
+                static const int8_t GX[6] = {0, 5, 10, 2, 8, 4}, GY[6] = {1, 0, 2, 5, 6, 3};
+                uint32_t q;
+                for (q = 0; q < 6u; q++)
+                    cv_rect(ix + GX[q], iy + GY[q], 2, 2, c);
+            } else {                     /* tape: two reels, the tape between them */
+                uint32_t r;
+                for (r = 0; r < 2u; r++) {
+                    int32_t rx = ix + 2 + (int32_t)r * 9, ry = iy + 3;
+                    cv_rect(rx - 1, ry - 3, 3, 1, c);
+                    cv_rect(rx - 1, ry + 3, 3, 1, c);
+                    cv_rect(rx - 3, ry - 1, 1, 3, c);
+                    cv_rect(rx + 3, ry - 1, 1, 3, c);
+                    cv_rect(rx - 2, ry - 2, 1, 1, c);
+                    cv_rect(rx + 2, ry - 2, 1, 1, c);
+                    cv_rect(rx - 2, ry + 2, 1, 1, c);
+                    cv_rect(rx + 2, ry + 2, 1, 1, c);
+                    cv_rect(rx, ry, 1, 1, c);
+                }
+                cv_rect(ix + 2, iy + 7, 10, 1, c);   /* (the tape, under them) */
+            }
+        }
+        pn = t ? G.th[t].tune + ((G.keys_to ? G.keys_to : 1u) >> t & 1u ? keys_pitch : 0) : play_note;
+        if (pn) {                        /* its pitch off its splice's: pink */
+            signed_text(pn, n);
+            cv_text(184, cy + 1, &FONT_XS, n, C_MOD);
+        }
+    }
+}
+static void copy_draw(int32_t yo)        /* COPY: FROM's helix above, an arrow down, TO's below (ALL: the first of
+                                          * them, the rest named); FROM green, TO pink; what goes bright (yo: see COPY_H) */
+{
+    const uint16_t CF = RGB(60, 220, 120), CT = RGB(255, 60, 170);
+    uint32_t f = ui.cp_from % NTRACK, w = ui.cp_what, tt = ui.cp_to >= NTRACK ? (f + 1u) % NTRACK : ui.cp_to;
+    int32_t ya = 14 - yo, yb = 88 - yo, ax = 96;
+    char n[20], m[8];
+    helix_lane(f, ya, CF, RGB(25, 90, 50), w & CP_STEPS ? C_HI : C_DIM, w & CP_LOCKS ? RGB(255, 150, 40) : C_DIM);
+    trk_tag(f, n);
+    cv_text(184, ya - 7, &FONT_XS, n, w & CP_SET ? CF : RGB(25, 90, 50));
+    cv_rect(ax, ya + 14, 2, yb - ya - 30, CT);   /* the arrow, down to TO */
+    cv_line(ax - 6, yb - 22, ax, yb - 15, CT);
+    cv_line(ax + 7, yb - 22, ax + 1, yb - 15, CT);
+    cv_line(ax - 5, yb - 22, ax + 1, yb - 16, CT);
+    cv_line(ax + 6, yb - 22, ax, yb - 16, CT);
+    cv_text(ax + 10, ya + 20, &FONT_XS, CPWHAT[w & 7u], C_HI);
+    cv_text(ax + 10, ya + 34, &FONT_XS, ui.cp_fade ? "FADE 3S" : "NOW", C_GRAY);
+    if (ui.cp_from % NTRACK == ui.cp_to) {
+        cv_text(56, yb - 7, &FONT_XS, "FROM IS TO: NOTHING", RGB(235, 90, 70));
+        return;
+    }
+    helix_lane(tt, yb, CT, RGB(105, 25, 70), RGB(120, 80, 105), RGB(150, 100, 40));
+    if (ui.cp_to >= NTRACK) {            /* ALL: the others, named */
+        uint32_t t;
+        n[0] = 0;
+        text_cat(n, "ALL:");
+        for (t = 0; t < NTRACK; t++)
+            if (t != f) {
+                m[0] = ' ', m[1] = (char)('1' + t), m[2] = 0;
+                text_cat(n, m);
+            }
+    } else {
+        trk_tag(tt, n);
+    }
+    cv_text(184 - (ui.cp_to >= NTRACK ? 20 : 0), yb - 7, &FONT_XS, n, CT);
 }
 static void loop_draw(void)              /* LOOP: its notes as recorded, a bar each (from its key down to up), along the
                                           * loop; where it is now, the notes sounding lit */
@@ -3729,7 +4038,7 @@ static void room_draw(void)              /* REVERB: the room, in lines: deeper w
 static void mods_draw(void)              /* GLOBAL: what is modulated: each route on (an LFO's, a mod envelope's),
                                           * its target and how far it is moved now */
 {
-    static const uint8_t TP[NTGT][2] = {   /* each target's value: its page, its knob (NPAGE: none, an LFO's rate) */
+    static const uint8_t TP[TGT_LEN1][2] = {   /* each target's value: its page, its knob (NPAGE: none, an LFO's rate) */
         {NPAGE, 0}, {PG_REEL, 0}, {PG_GLO, 0}, {PG_REEL, 1}, {PG_REEL, 2}, {PG_REEL, 3}, {PG_GLO, 2},
         {PG_TRACKS, 3}, {PG_DELAY, 1}, {PG_DELAY, 2}, {PG_DELAY, 3}, {PG_TONE, 2}, {PG_TONE, 1}, {PG_REVERB, 0},
         {PG_REVERB, 2}, {PG_ARP, 3}, {NPAGE, 0}, {NPAGE, 0}, {NPAGE, 0}, {NPAGE, 0}, {PG_EQB, 0}, {PG_EQB, 1}};
@@ -3742,8 +4051,8 @@ static void mods_draw(void)              /* GLOBAL: what is modulated: each rout
             int32_t x = 4 + (int32_t)(n & 1u) * 118, y = (int32_t)(n >> 1) * 18, w = 110, c, bw;
             float v;
             char m2[8];
-            if (tg == TGT_OFF || tg >= NTGT || !dp)
-                continue;
+            if (tg == TGT_OFF || tg >= NTGT || !dp || G.mod_off >> (i < NLFO ? i : 4u + i - NLFO) & 1u)
+                continue;            /* (a modulator off: not shown) */
             t[0] = 0;
             if (i < NLFO) {
                 char m[4] = {'L', (char)('1' + i), ' ', 0};
@@ -3752,9 +4061,13 @@ static void mods_draw(void)              /* GLOBAL: what is modulated: each rout
                 char m[4] = {'E', (char)('1' + i - NLFO), ' ', 0};
                 text_cat(t, m);
             }
-            text_cat(t, TARGET[tg]);
+            {
+                char tn[20];
+                tgt_text(tg, tn);
+                text_cat(t, tn);
+            }
             cv_text(x, y, &FONT_XS, t, C_GRAY);
-            if (TP[tg][0] < NPAGE) {     /* a value of a page: now (pink), as set (green, its place under it) */
+            if (tg < TGT_LEN1 && TP[tg][0] < NPAGE) {   /* a value of a page: now (pink), as set (green, its place) */
                 const prm_t *q = &PAGES[TP[tg][0]].k[TP[tg][1]];
                 int32_t mv, set, sp, b0, b1;
                 ui.tk_force = q->tk ? 0 : -1;   /* (PAN: track 1's) */
@@ -3788,6 +4101,11 @@ static void mods_draw(void)              /* GLOBAL: what is modulated: each rout
                 cv_rect(c + bw, y + 14, -bw, 3, C_HI);
             n++;
         }
+    if (G.mod_all_off) {
+        cv_rect(0, 0, 240, 72, C_BLACK);
+        cv_text(66, 28, &FONT_B, "ALL MOD OFF", C_DIM);
+        return;
+    }
     if (!n) {
         cv_text(60, 22, &FONT_XS, "NOTHING MODULATED", C_DIM);
         cv_text(40, 38, &FONT_XS, "LFO, MOD ENV: TARGET + DEPTH", C_DIM);
@@ -3818,6 +4136,8 @@ static void graph_draw(void)
         arp_draw();
     } else if (ui.page == PG_LOOP) {
         loop_draw();
+    } else if (ui.page == PG_COPY) {
+        copy_draw(0);
     } else if (ui.page == PG_CHORD || ui.page == PG_SCALE) {
         keys_draw();
     } else if (ui.page == PG_PITCH) {
@@ -3826,14 +4146,14 @@ static void graph_draw(void)
         macro_draw();
     } else if (ui.page == PG_REVERB) {
         room_draw();
-    } else if (ui.page == PG_GLO) {
+    } else if (ui.page == PG_GLO || ui.page == PG_MOD) {
         mods_draw();
     } else if (ui.page == PG_MIXER) {
         mixer_draw();
     } else if (ui.page == PG_EQ) {
         eq_draw();
     } else if (ui.page == PG_TRACKS) {
-        tracks_draw();
+        tracks4_draw(0);
     } else if (ui.page >= PG_LFO1 && ui.page <= PG_LFO4) {   /* the wave, a dot where it is */
         uint32_t i = ui.page - PG_LFO1, x;
         volatile lfo_t *o = &G.lfo[i];
@@ -3844,8 +4164,8 @@ static void graph_draw(void)
         cv_rect(4, 44, 232, 1, C_LINE);
         for (x = 0; x <= 231u; x += 3u) {
             int32_t ny = 44 - (int32_t)(lfo_shape(o->shape, (float)x / 232.0f) * 24.0f);
-            if (x)
-                cv_line(px, py, 4 + (int32_t)x, ny, C_HI);
+            if (x)                       /* (off: dim) */
+                cv_line(px, py, 4 + (int32_t)x, ny, G.mod_off >> i & 1u || G.mod_all_off ? C_DIM : C_HI);
             px = 4 + (int32_t)x, py = ny;
         }
         {
@@ -3857,12 +4177,16 @@ static void graph_draw(void)
         cv_text(4, 0, &FONT_XS, t, ui.route[ui.page] == 0u ? C_WHITE : C_GRAY);
         route_text(tg, dp, 1, t);
         cv_text(124, 0, &FONT_XS, t, ui.route[ui.page] == 1u ? C_WHITE : C_GRAY);
+        if (G.mod_off >> i & 1u || G.mod_all_off)   /* (off: said) */
+            cv_text(196, 58, &FONT_XS, G.mod_all_off ? "ALL OFF" : "OFF", RGB(235, 90, 70));
     } else if (ui.page == PG_MENV1 || ui.page == PG_MENV2) {   /* AD, and its level now */
         uint32_t i = ui.page - PG_MENV1;
         volatile menv_t *e = &G.menv[i];
         uint8_t tg[2] = {e->tgt[0], e->tgt[1]};
         int8_t dp[2] = {e->dep[0], e->dep[1]};
         env_graph(e->att, e->dec, 0, 0, 0, menv_now[i], menv_stage[i]);
+        if (G.mod_off >> (4u + i) & 1u || G.mod_all_off)   /* (off: said) */
+            cv_text(196, 58, &FONT_XS, G.mod_all_off ? "ALL OFF" : "OFF", RGB(235, 90, 70));
         route_text(tg, dp, 0, t);
         cv_text(124, 8, &FONT_XS, t, ui.route[ui.page] == 0u ? C_WHITE : C_GRAY);
         route_text(tg, dp, 1, t);
@@ -3961,6 +4285,7 @@ static void splice_zoom(uint32_t s0, uint32_t s1, uint32_t sc, int red, uint32_t
     }
 #undef ZX
 }
+static uint8_t band_used;                /* (the band below the graph, rows 108 .. 139: drawn in, to clear) */
 static void draw(void)
 {
     char t[48];                          /* (the longest: the question's bar) */
@@ -4058,6 +4383,15 @@ static void draw(void)
     } else if (graph_page()) {
         graph_draw();
         cv_blit(0, 36);
+        if (ui.page == PG_COPY || ui.page == PG_TRACKS) {   /* (TRACKS, COPY reach further down: the band below) */
+            cv_begin(240, 32, C_BLACK);
+            if (ui.page == PG_COPY)
+                copy_draw(72);
+            else
+                tracks4_draw(72);
+            cv_blit(0, 108);
+            band_used = 1;
+        }
     } else if ((ui.page == PG_SPLICE || ui.page == PG_REC) && reel_len && s1 > s0) {
         splice_zoom(s0, s1, sc, red, now);
         cv_blit(0, 36);
@@ -4094,6 +4428,11 @@ static void draw(void)
         }
     }
     cv_blit(0, 36);
+    }
+    if (band_used && ui.page != PG_COPY && ui.page != PG_TRACKS) {   /* (the band below the graph: theirs, gone) */
+        cv_begin(240, 32, C_BLACK);
+        cv_blit(0, 108);
+        band_used = 0;
     }
     /* the page: its four values, then ALGO's, then the sequence's steps or the meters */
     cv_begin(240, 72, C_BLACK);
@@ -4484,6 +4823,8 @@ void app_frame(void)
     }
     ann_tick(now);
     glide_tick(now);                     /* (values gliding: undo, redo, FLAT, REVERT) */
+    if (ui.cp_t)
+        copy_fade(now);                  /* (COPY's FADE 3S going) */
     {   /* the CPU above 95 %: fewer genes at once (the oldest end as they would, no new ones past the cap), so
          * the sound thins instead of crackling; below 85 % they come back, one every half second */
         static uint32_t cap_t;
@@ -4736,6 +5077,24 @@ int app_expect(const char *what, int *got)
         *got = G.keys_to;
     else if (!strcmp(what, "rec_cursor"))   /* RECORD's CURSOR (samples into the splice) */
         *got = (int)rec_cursor;
+    else if (!strcmp(what, "fkey1_lit"))   /* MACRO's first top key (23) lit (its switch on), the rest aside */
+        *got = (int)(ui.lit_keys >> 23 & 1u);
+    else if (!strcmp(what, "t3seq2"))    /* track 3's step 2: its splice (1..), 0 a rest */
+        *got = trk_seq(2)[1] + 1;
+    else if (!strcmp(what, "t3len"))     /* track 3's LENGTH */
+        *got = *trk_len(2);
+    else if (!strcmp(what, "t3lock_speed"))   /* track 3's step 1: its own SPEED (x 50), -999 its splice's */
+        *got = trk_lock(2)[0][LK_SPEED] != LOCK_NONE ? (int)trk_lock(2)[0][LK_SPEED] - LOCK_SPEED0 : -999;
+    else if (!strcmp(what, "tune4"))     /* track 4's TUNE */
+        *got = G.th[3].tune;
+    else if (!strcmp(what, "gain3"))     /* track 3's gain over its LEVEL (COPY's fade), % */
+        *got = (int)(trk_gain[2] * 100.0f + 0.5f);
+    else if (!strcmp(what, "mod_len1"))  /* the modulation on T1 LENGTH now (x 100) */
+        *got = (int)(mod_now[TGT_LEN1] * 100.0f);
+    else if (!strcmp(what, "t1len_now"))   /* track 1's LENGTH as modulated now */
+        *got = (int)eng_len_now(0);
+    else if (!strcmp(what, "lfo1_tgt"))  /* LFO 1's first route's target */
+        *got = G.lfo[0].tgt[0];
     else if (!strcmp(what, "track"))     /* the track the SEQ pages edit (1 .. 4) */
         *got = (int)ui.track + 1;
     else if (!strcmp(what, "eq63"))      /* the EQ's 63 band */

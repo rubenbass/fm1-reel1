@@ -1,0 +1,43 @@
+# Each LFO / MOD ENV on or off (its page's ALGO: ON/OFF, EDIT; settings kept), and GLO's MOD page: DEPTH (every route
+# x 0 .. 200 %), ALGO all modulation on / off. LFO 1: SQUARE, slowest, SIZE +50: its first half +1 for 25 s
+#   app/build/host/reel_host app/tests/modoff.txt app/build/host
+wait 600
+tap LFO
+wait 30
+expect page 7
+turn K1 -100 5
+turn K2 4
+turn K3 3
+turn K4 50 5
+wait 100
+expect mod_size 50
+turn ALGO 9
+tap EDIT
+wait 100
+expect mod_size 0
+shot lfo_off.png
+tap EDIT
+wait 100
+expect mod_size 50
+tap GLO
+turn PRESET 9
+wait 30
+expect page 30
+turn K1 -100 5
+wait 100
+expect mod_size 0
+turn K1 100 5
+wait 100
+expect mod_size 50
+turn K1 100 5
+wait 100
+expect mod_size 100
+shot mod.png
+turn ALGO 1
+wait 100
+expect mod_size 0
+shot mod_off.png
+wait 500
+turn ALGO 1
+wait 100
+expect mod_size 100

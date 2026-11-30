@@ -32,6 +32,7 @@ expect t2pos 86
 turn K3 -12
 tap GLO
 turn PRESET 9
+turn PRESET -1
 turn K4 2
 wait 30
 expect keys_to 3

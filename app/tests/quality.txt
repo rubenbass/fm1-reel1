@@ -4,6 +4,7 @@ wait 600
 # 22 kHz: a 15 kHz tone (above its Nyquist) is filtered out on the way in, a 5 kHz tone passes
 tap GLO
 turn PRESET 9
+turn PRESET -1
 turn K3 1
 turn PRESET -9
 tap GLO
@@ -48,6 +49,7 @@ turn PRESET -9
 # 44.1 kHz: the sweep recorded and played back, written out (tests/quality.py compares it)
 tap GLO
 turn PRESET 9
+turn PRESET -1
 turn K3 -1
 turn PRESET -9
 tap GLO
