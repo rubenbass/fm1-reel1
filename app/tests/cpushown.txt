@@ -1,0 +1,22 @@
+# The CPU at the bottom: from 90 % (near where the sound may click; a sequence's own 77 % is not shown), the highest
+# of the last 2 s, not of all the time it stayed high (a peak of 98 % was shown on and on over a sequence at 77 %)
+#   app/build/host/reel_host app/tests/cpushown.txt app/build/host
+wait 600
+expect cpu_shown 0
+expect cpu77 77
+wait 500
+expect cpu_shown 0
+expect cpu98 98
+wait 200
+expect cpu_shown 98
+expect cpu92 92
+wait 1000
+expect cpu_shown 98
+wait 1500
+expect cpu_shown 92
+wait 3000
+expect cpu_shown 92
+expect cpu77 77
+wait 2500
+expect cpu_shown 0
+expect cpu0 0

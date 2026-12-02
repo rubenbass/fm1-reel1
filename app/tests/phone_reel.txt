@@ -1,0 +1,120 @@
+# phone mode, step 3e: linked, the reel is the phone's. Its LAYOUT (3 splices over 300000 samples, its table) and
+# overview (VIEW 0) on the screen; SPLICE asks for the splice close (ASK VIEW) and draws the phone's answer; a
+# DELETE and a SAVE held go to the phone as ASKs (tools/test_phone.sh checks them in the log); BYE: the FM-1's own
+# reel, untouched, back. The frames: tools/phone_check.py layout 300000 0:0 100000:0 200000:0; view 0 0 7938000 9
+# 40,80,100,120,60,30,90,110,70; view 1 0 116666 232 100; layout 200000; done 11 0.
+#   app/build/host/reel_host app/tests/phone_reel.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 500
+tap REC
+usbplay stop
+wait 30
+expect splices 1
+expect samples >20000
+sysex_log app/build/host/phone_reel.log
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 100
+expect phone 1
+expect peaks 0
+# the phone's reel and its table
+sysex F0 7D 52 4C 53 01 00 00 00 00 03 00 00 00 00 60 27 12 00 00 00 00 00 00 00 00 20 0D 06 00 00 00 40 1A 0C 00 00 00 F7
+wait 30
+expect phone_lay 1
+expect splices 3
+expect samples 300000
+sysex F0 7D 52 4C 54 00 00 00 00 00 00 00 00 00 00 50 3F 64 03 00 09 00 00 00 00 28 50 64 78 3C 1E 5A 6E 46 F7
+wait 30
+expect peaks 9
+expect phone_views 1
+# PLAY pressed on the phone's page (59), on and off
+sysex F0 7D 52 4C 59 01 00 00 00 00 F7
+wait 30
+expect playing 1
+sysex F0 7D 52 4C 59 00 00 00 00 00 F7
+wait 30
+expect playing 0
+# SPLICE: the splice close, asked for; the phone's answer drawn
+tap HOME
+turn PRESET -9
+turn PRESET 1
+wait 100
+expect page 1
+expect cur 1
+expect phone_asks 1
+expect phone_cv 0
+sysex F0 7D 52 4C 54 01 00 00 00 00 00 00 00 00 00 3A 0F 07 00 00 68 01 00 00 00 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 64 F7
+wait 30
+expect phone_cv 232
+expect peak 25800
+shot phone_reel.png
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+# DELETE the second splice: an ASK (the table and cur across first); the phone's length after it
+turn SELECT 1
+wait 30
+expect cur 2
+# the splice chosen on the phone's page (SETTINGS, region 2: cur); one past the splices: not taken
+sysex F0 7D 52 4C 56 02 00 00 00 00 00 00 00 00 00 00 F7
+wait 30
+expect cur 1
+sysex F0 7D 52 4C 56 02 00 00 00 00 00 00 07 00 00 00 F7
+wait 30
+expect cur 1
+sysex F0 7D 52 4C 56 02 00 00 00 00 00 00 01 00 00 00 F7
+wait 30
+expect cur 2
+# the splice shown, scrolled on the phone's page (region 2, offset 8): as SELECT, what plays stays
+sysex F0 7D 52 4C 56 02 08 00 00 00 00 00 00 00 00 00 F7
+wait 30
+expect cur 1
+expect playing_cur 2
+sysex F0 7D 52 4C 56 02 08 00 00 00 00 00 01 00 00 00 F7
+wait 30
+expect cur 2
+expect playing_cur 2
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+turn ALGO 9
+wait 30
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+tap EDIT
+wait 500
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+tap EDIT
+wait 1000
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+expect splices 2
+expect samples 200000
+sysex F0 7D 52 4C 53 00 00 00 00 00 00 00 00 00 00 40 1A 0C 00 00 F7
+wait 30
+expect samples 200000
+# SAVE held: on the phone, DONE says how it went
+press SAVE
+wait 1100
+release SAVE
+wait 100
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+# (ASK 11: the close view is asked again each second this stand-in leaves it unanswered)
+expect phone_ask_id 11
+sysex F0 7D 52 4C 55 0B 00 00 00 00 00 00 00 00 00 F7
+wait 30
+expect phone_dones 1
+# a backup while the phone's reel is in: refused
+sysex F0 7D 52 4C 01 F7
+wait 100
+expect phone 1
+# HELLO again while linked (the phone started again): still linked, everything across again, the table its to give
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 30
+expect phone 1
+expect phone_lay 0
+expect splices 2
+# BYE: the FM-1's own reel, as it was
+sysex F0 7D 52 4C 5F F7
+wait 100
+expect phone 0
+expect splices 1
+expect samples >20000
+expect peaks >0

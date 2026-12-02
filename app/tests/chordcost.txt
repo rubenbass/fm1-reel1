@@ -1,0 +1,46 @@
+# A chord at one note's cost: its tones share the note's genes (each one CHORD-tones times less often), so a
+# MAJ7 held plays about as many genes at once as one key (it was four times as many: ARP off with CHORD on, the CPU
+# jumped to 98 %, 2026-12-02)
+#   app/build/host/reel_host app/tests/chordcost.txt app/build/host
+wait 600
+usbplay tone 220
+wait 100
+expect heard 1
+tap REC
+wait 1500
+tap REC
+wait 30
+expect splices 1
+# MORPH up (REEL's K4: the most overlap, 4 at once)
+expect page 0
+turn K4 100 5
+wait 30
+# KEYS: the splice's pitch (REEL's ALGO, EDIT)
+turn ALGO -9
+tap EDIT
+wait 30
+expect keys_pitch 1
+# one key: its genes
+expect genes 0
+key 7 down
+wait 1500
+expect genes 4
+key 7 up
+wait 1500
+expect genes 5
+# CHORD MAJ7 (CHORD page: K1)
+tap ARP
+turn PRESET 1
+wait 30
+expect page 18
+turn K1 4
+wait 30
+tap HOME
+wait 30
+expect genes 0
+key 7 down
+wait 1500
+# (it was 17: the cap, 16, and one more)
+expect genes 4
+key 7 up
+wait 300

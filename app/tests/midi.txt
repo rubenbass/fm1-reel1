@@ -1,0 +1,85 @@
+# GLOBAL's MIDI page (GLO, PRESET: its third): SELECT's five parts. CLOCK IN: the followers at its tempo (x DIV), on
+# its beats; Start / Stop run PLAY; gone, the BPM again. NOTES IN: the keys (a channel, or any). NOTES OUT: the keys.
+# CLOCK OUT: ticks at the BPM, Start with PLAY
+#   app/build/host/reel_host app/tests/midi.txt app/build/host
+wait 600
+usbplay tone 220
+wait 100
+expect heard 1
+tap REC
+wait 1000
+tap REC
+wait 30
+expect splices 1
+tap GLO
+turn PRESET 2
+wait 30
+expect page 32
+shot midi.png
+# CLOCK IN from USB: 20 ms a tick, 125 BPM (the simulator's time reads 126); the followers on its beats
+turn K1 1
+clock 96 20
+expect clk_bpm 126
+expect clk_locked 1
+# Start: PLAY; Stop: still
+midi USB FA
+wait 30
+expect playing 1
+clock 24 20
+midi USB FC
+wait 30
+expect playing 0
+# DIV 2X: 250 (252), still on its beats
+turn K3 1
+clock 96 20
+expect clk_bpm 252
+expect clk_locked 1
+shot midi_clock.png
+# the clock gone: the BPM again
+wait 800
+expect clk_bpm 0
+expect clk_ratio 0
+turn K3 -1
+# NOTES IN (part 4) from USB, any channel: C4 holds key 7 (F3 0); channel 2 only: channel 1's not taken
+turn SELECT 3
+turn K1 1
+midi USB 90 3C 64
+wait 30
+expect mk_in 128
+expect sounding 1
+midi USB 80 3C 00
+wait 30
+expect mk_in 0
+turn K3 2
+midi USB 90 3C 64
+wait 30
+expect mk_in 0
+midi USB 91 3C 64
+wait 30
+expect mk_in 128
+midi USB 81 3C 00
+wait 30
+expect mk_in 0
+# NOTES OUT (part 5) to USB, channel 1: a key, its note on and off
+turn SELECT 1
+turn K1 1
+out
+key 7 down
+wait 30
+expect_out USB 90 3C 64
+key 7 up
+wait 30
+expect_out USB 80 3C 00
+# CLOCK OUT (part 3) to USB: 48 ticks a second at 120 BPM; Start with PLAY
+turn SELECT -2
+turn K1 1
+expect clk_out0 0
+wait 1000
+expect clk_out 48
+out
+tap PLAY
+wait 30
+expect_out USB FA 00 00
+tap PLAY
+wait 30
+expect_out USB FC 00 00

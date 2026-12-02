@@ -1,0 +1,20 @@
+# phone mode: the phone's sound faded, never cut (10 ms): its stream stopping mid-tone (the cable, the app gone), and the
+# link ending (BYE) mid-tone. tools/test_phone.sh reads the recording: no jump between two samples near a full step.
+#   app/build/host/reel_host app/tests/phone_fade.txt app/build/host
+wait 600
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 100
+expect phone 1
+usbplay tone 440
+wait 300
+wav phone_fade.wav
+wait 200
+usbplay stop
+wait 200
+usbplay tone 440
+wait 300
+sysex F0 7D 52 4C 5F F7
+wait 300
+wavstop
+usbplay stop
+expect phone 0

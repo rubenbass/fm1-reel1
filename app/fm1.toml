@@ -8,6 +8,7 @@ words = "words.tsv"
 ble = false                    # no radio: the reel needs the pool
 usb_audio_in = true            # the FM-1 recordable over USB
 usb_audio_out = true           # the phone or computer plays into the FM-1: the reel's input (APP_USB_IN)
+midi_stamp = true              # MIDI in stamped where it lands: an external clock's tempo steady (GLOBAL's MIDI page)
 # the site
 tagline = "a tape-reel sampler for the FM-1"
 repo = "https://github.com/rubenbass/fm1-reel1"
@@ -15,8 +16,8 @@ licence = "MPL-2.0"
 credits = "Built on fm1-base (Charles Vestal) and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments). The SAVE scene's wrestler: the 19-Zoll Stammtisch's, with their permission."
 # firmware.json, for firmware hubs
 author = "Ruben Bass"
-description = "REEL-1 records audio from a phone or computer over USB into a reel, cuts it into splices and plays them back as overlapping genes, on four tracks that can drift apart (TAPE or GRAIN pitch), with a sequencer, a note loop, ARP and chords, delay, reverb with freeze, an EQ, LFOs, envelopes and macros."
-tags = ["sampler", "sequencer", "experimental"]
+description = "REEL-1 records audio from a phone or computer over USB into a reel, cuts it into splices and plays them back as overlapping genes, on four tracks that can drift apart (TAPE or GRAIN pitch), with a sequencer, a note loop, ARP and chords, delay, reverb with freeze, an EQ, LFOs, envelopes and macros. New in 5.0: a MIDI page (clock in and out over USB and TRS, tracks that follow it, notes in and out), and (beta) phone mode, the FM-1 linked over USB to a web page that runs REEL-1's own engine with a 3-minute reel, WAV files and presets, the FM-1 its controls, screen and sound out."
+tags = ["sampler", "sequencer", "experimental", "midi"]
 install = "https://github.com/rubenbass/fm1-reel1#install"
 site = ""
 screenshot = "docs/img/screen-reel.png"

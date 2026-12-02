@@ -1,0 +1,1002 @@
+<meta charset="utf-8">
+<title>REEL-1 Phone Engine</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+/* One dark instrument look (the FM-1's screen): a strip for the reel, rows of controls below, keys at the bottom. */
+:root {
+  color-scheme: dark;
+  --bg: #121014;        /* the panel */
+  --well: #1c1920;      /* inset areas */
+  --line: #2e2a33;
+  --fg: #ece7f0;
+  --dim: #8f8798;
+  --amber: #ffb43c;     /* REEL-1's colour */
+  --pink: #ff4fb8;      /* what plays now */
+  --ui: "Archivo", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+body { background: var(--bg); color: var(--fg); font: 15px/1.45 var(--ui); }
+main {
+  max-width: 760px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 32px;
+  display: grid; gap: 18px;
+}
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+h1 { margin: 0; font-weight: 800; font-size: 1.6rem; letter-spacing: 0.02em; color: var(--amber); }
+h1 span { color: var(--fg); font-weight: 400; }
+.sub { color: var(--dim); font-size: 0.9rem; max-width: 62ch; margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button, .file, select {
+  font: 600 0.9rem var(--ui); color: var(--fg); background: var(--well);
+  border: 1px solid var(--line); border-radius: 6px; padding: 9px 14px; cursor: pointer;
+}
+button:focus-visible, input:focus-visible, .file:focus-within { outline: 2px solid var(--amber); outline-offset: 2px; }
+button.primary { background: var(--amber); color: #1a1205; border-color: var(--amber); }
+button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+button:disabled { opacity: 0.45; cursor: default; }
+.file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.reel { position: relative; background: var(--well); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+canvas#wave { display: block; width: 100%; height: 110px; }
+.reelinfo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font: 0.78rem var(--mono); color: var(--dim); padding: 6px 10px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.knobs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 18px; }
+.knob { display: grid; gap: 4px; min-width: 0; }
+.knob label { display: flex; justify-content: space-between; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.knob output { font: 0.8rem var(--mono); color: var(--amber); letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: var(--amber); }
+.keys { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.keys button { padding: 22px 0 8px; font: 0.7rem var(--mono); color: var(--dim); border-radius: 4px; }
+.keys button.sharp { background: #0b0a0d; }
+.keys button.down { background: var(--pink); color: #1a0612; border-color: var(--pink); }
+.status { font: 0.82rem var(--mono); color: var(--dim); display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.status b { color: var(--fg); font-weight: 600; }
+.status .err { color: var(--pink); }
+section h2 { margin: 0 0 8px; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<main>
+  <header>
+    <h1>REEL-1 <span>phone engine</span></h1><span class="sub" id="ver">page 29</span>
+    <p class="sub">REEL-1's own sound engine (the same C code as on the FM-1) compiled to WebAssembly and running in this browser, with a reel of 3 minutes instead of 2.7 seconds. Step 1 of phone mode: does it run well on a phone?</p>
+  </header>
+
+  <div class="row">
+    <button id="start" class="primary">Start sound</button>
+    <button id="play" aria-pressed="false" disabled>PLAY</button>
+    <label class="file">Load WAV or preset<input id="file" type="file"></label>
+    <button id="testreel">Test reel</button>
+    <button id="save" disabled>Save preset</button>
+    <button id="bench">Measure CPU</button>
+    <button id="beep" disabled>Beep</button>
+  </div>
+
+  <div class="reel">
+    <canvas id="wave" width="1400" height="220" aria-label="The reel's waveform, its splices and where it plays"></canvas>
+    <div class="reelinfo"><span id="reelname">Sample reel: generated tones, 3:00</span><span id="reelpos">splice 1 of 8</span></div>
+  </div>
+
+  <section>
+    <h2>Output</h2>
+    <div class="row">
+      <label class="knob" for="latency" style="min-width:220px">Buffer
+        <select id="latency">
+          <option value="interactive">Low latency (speaker, wired, FM-1)</option>
+          <option value="playback">Bluetooth (larger buffer)</option>
+        </select>
+      </label>
+      <label class="knob" for="sink" id="sinkbox" hidden style="min-width:220px">Output device
+        <select id="sink"><option value="">The system's (default)</option></select>
+      </label>
+      <button id="names" hidden>Show the devices' names</button>
+    </div>
+    <p class="sub" id="outnote" style="margin-top:8px"></p>
+  </section>
+
+  <section>
+    <h2>Input</h2>
+    <div class="row">
+      <button id="mic" aria-pressed="false" disabled>Microphone off</button>
+      <label class="knob" for="micdev" style="min-width:220px">Input device
+        <select id="micdev"><option value="">The system's (default)</option></select>
+      </label>
+      <span class="sub">Level <b id="st_in">–</b></span>
+    </div>
+    <p class="sub" style="margin-top:8px">The mic is the engine's input, as the FM-1's USB input is to it: REC with
+      SOURCE IN records it, MON lets you hear it. Use headphones while MON is up, or the mic hears the speaker.</p>
+  </section>
+
+  <section>
+    <h2>FM-1 link</h2>
+    <div class="row">
+      <button id="link" aria-pressed="false">Link to FM-1</button>
+      <span class="sub" id="linkst" role="status">Not linked</span>
+    </div>
+    <div class="row" id="syncq" hidden style="margin-top:10px">
+      <span>Linked. Whose settings?</span>
+      <button id="sync_fm1" class="primary">The FM-1's (to this page)</button>
+      <button id="sync_page">This page's (to the FM-1)</button>
+    </div>
+    <p class="sub" style="margin-top:8px">Phone mode over USB-MIDI (Web MIDI: Chrome or Edge on a computer or Android; not
+      Safari). Linked, this page is the sound and the FM-1 its controls and screen: the settings are one set, the page's
+      knobs and the FM-1's both turn them (linking asks which side's to start from); the output goes to the FM-1. A
+      preset saved while linked keeps all of it, and brings it back loaded while linked.
+      Start sound first.</p>
+  </section>
+
+  <section>
+    <h2>Reel</h2>
+    <div class="knobs">
+      <div class="knob"><label for="speed">Speed <output id="speed_o">x1.00</output></label><input id="speed" type="range" min="-100" max="100" value="50"></div>
+      <div class="knob"><label for="size">Size <output id="size_o">0</output></label><input id="size" type="range" min="0" max="100" value="0"></div>
+      <div class="knob"><label for="slide">Slide <output id="slide_o">0</output></label><input id="slide" type="range" min="0" max="100" value="0"></div>
+      <div class="knob"><label for="morph">Morph <output id="morph_o">30</output></label><input id="morph" type="range" min="0" max="100" value="30"></div>
+      <div class="knob"><label for="splice">Splice <output id="splice_o">1</output></label><input id="splice" type="range" min="0" max="7" value="0"></div>
+      <div class="knob"><label for="pitch">Pitch <output id="pitch_o">0 st</output></label><input id="pitch" type="range" min="-24" max="24" value="0"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Tracks and effects</h2>
+    <div class="row" style="margin-bottom:12px">
+      <button id="tracks" aria-pressed="false">4 tracks, drifting</button>
+      <button id="grain" aria-pressed="false">GRAIN pitch</button>
+    </div>
+    <div class="knobs">
+      <div class="knob"><label for="rmix">Reverb mix <output id="rmix_o">0</output></label><input id="rmix" type="range" min="0" max="100" value="0"></div>
+      <div class="knob"><label for="dmix">Delay mix <output id="dmix_o">0</output></label><input id="dmix" type="range" min="0" max="100" value="0"></div>
+      <div class="knob"><label for="level">Level <output id="level_o">80</output></label><input id="level" type="range" min="0" max="100" value="80"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Keys</h2>
+    <div class="keys" id="keys"></div>
+  </section>
+
+  <div class="status" id="status">
+    <div>Engine: <b id="st_engine">not started</b></div>
+    <div>Audio: <b id="st_ctx">–</b> · engine output peak <b id="st_peak">–</b></div>
+    <div>Genes playing: <b id="st_genes">–</b> · output rate <b id="st_rate">–</b> · latency <b id="st_lat">–</b></div>
+    <div>CPU: <b id="st_cpu">press Measure CPU</b></div>
+  </div>
+</main>
+
+<script>
+const SR = 44100, MIN = 3, SPLICES = 8;
+let starts = null;                       // the splices' starts in the reel (a preset's own; else 8 equal)
+let pending = null;                      // a preset loaded before the engine started
+const equalStarts = () => Array.from({ length: SPLICES }, (_, i) => Math.floor(reelData.length * i / SPLICES));
+const $ = (id) => document.getElementById(id);
+let ctx = null, node = null, ready = false, wasmBytes = null;
+let reelData = null, reelName = 'Sample reel: generated tones', reelMsg = '', pos = 0;
+
+// ---- the sample reel: plucked tones on a slow scale, a breath of noise between, so the splices differ
+function sampleReel() {
+  const n = MIN * 60 * SR, d = new Int16Array(n);
+  const scale = [0, 3, 5, 7, 10, 12, 15, 17];
+  let seed = 7;
+  for (let s = 0; s < MIN * 60 * 2; s++) {          // a note every half second
+    const f = 110 * Math.pow(2, (scale[(s * 5 + (s >> 3)) % 8] + 12 * ((s >> 4) % 2)) / 12);
+    const at = s * SR / 2, len = SR / 2;
+    for (let i = 0; i < len && at + i < n; i++) {
+      const t = i / SR, env = Math.exp(-t * 5);
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      const noise = ((seed >>> 16) / 32768 - 1) * 0.04 * Math.exp(-t * 30);
+      const v = env * (0.5 * Math.sin(2 * Math.PI * f * t) + 0.2 * Math.sin(4 * Math.PI * f * t) + 0.08 * Math.sin(6 * Math.PI * f * t)) + noise;
+      d[at + i] = Math.max(-32767, Math.min(32767, Math.round(v * 22000)));
+    }
+  }
+  return d;
+}
+
+// ---- the reel drawn: a column's peak, the splices, where it plays
+const wave = $('wave'), wctx = wave.getContext('2d');
+let peaks = null;
+function computePeaks() {
+  const W = wave.width, d = reelData, step = d.length / W;
+  peaks = new Float32Array(W);
+  for (let x = 0; x < W; x++) {
+    let m = 0;
+    const a = Math.floor(x * step), b = Math.floor((x + 1) * step);
+    for (let i = a; i < b; i += 16) { const v = Math.abs(d[i]); if (v > m) m = v; }
+    peaks[x] = m / 32768;
+  }
+}
+// the engine's reel as it is (the worklet's 'wave', 4 a second): what was recorded, cut or loaded here or from a linked
+// FM-1; before the engine runs, the page's own copy
+let eng = null;
+function draw() {
+  const W = wave.width, H = wave.height, cs = getComputedStyle(document.documentElement);
+  wctx.fillStyle = cs.getPropertyValue('--well'); wctx.fillRect(0, 0, W, H);
+  wctx.fillStyle = cs.getPropertyValue('--amber');
+  const pk = eng ? (x) => eng.pk[x] / 255 : (x) => peaks[x];
+  if (!eng || eng.len) for (let x = 0; x < W; x++) { const h = Math.max(1, pk(x) * H * 0.9); wctx.fillRect(x, (H - h) / 2, 1, h); }
+  wctx.fillStyle = cs.getPropertyValue('--line');
+  const st = eng ? eng.starts : starts, L = (eng ? eng.len : reelData.length) || 1, ns = st.length;
+  const x0 = (i) => Math.round(W * st[i] / L), x1 = (i) => i + 1 < ns ? x0(i + 1) : W;
+  for (let s = 1; s < ns; s++) wctx.fillRect(x0(s), 0, 2, H);
+  const cur = eng ? eng.cur : +$('splice').value;
+  wctx.fillStyle = 'rgba(255,180,60,0.10)';
+  if (cur < ns) wctx.fillRect(x0(cur), 0, x1(cur) - x0(cur), H);
+  if (ready && $('play').getAttribute('aria-pressed') === 'true' || pos) {
+    wctx.fillStyle = cs.getPropertyValue('--pink');
+    wctx.fillRect(Math.round(W * pos / L) - 2, 0, 4, H);
+  }
+  const secs = (eng ? eng.len : reelData.length) / SR;
+  $('reelname').textContent = reelMsg || `${reelName}, ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}` +
+    (eng && eng.rec ? ' · recording' : eng && !eng.len ? ' · empty' : '');
+  $('reelpos').textContent = `splice ${cur + 1} of ${ns}`;
+}
+function loop() { draw(); requestAnimationFrame(loop); }
+
+// ---- controls: each a value number of the engine's set()
+const KNOBS = { speed: 0, size: 1, slide: 2, morph: 3, splice: 4, rmix: 7, dmix: 8, level: 6, pitch: 14 };
+const fmt = {
+  speed: (v) => (v < 0 ? '−x' : 'x') + (Math.abs(v) / 50).toFixed(2),
+  splice: (v) => String(+v + 1),
+  pitch: (v) => (v > 0 ? '+' : '') + v + ' st',
+};
+function send(m) { if (node && ready) node.port.postMessage(m); }
+for (const [id, w] of Object.entries(KNOBS)) {
+  const el = $(id), out = $(id + '_o');
+  const upd = () => {
+    out.textContent = (fmt[id] || String)(+el.value);
+    if (typeof LK !== 'undefined' && LK.mode === 'synced' && LK.sh && LK.sh.shown >= 0 && w <= 4) {   // (linked: the
+      if (w === 4) {                     // splice the FM-1 shows: the Splice slider scrolls it, as its SELECT)
+        LK.sh.shown = +el.value;
+        sx(0x56, [2, ...put32(8), ...enc(new Uint8Array(new Uint32Array([+el.value]).buffer))]);
+      } else send({ t: 'spval', sp: LK.sh.shown, off: 8 + w, v: +el.value });   // (SPEED .. MORPH: that splice's)
+      return;
+    }
+    send({ t: 'set', w, v: +el.value });
+  };
+  el.addEventListener('input', upd);
+}
+function pushAll() {
+  for (const [id, w] of Object.entries(KNOBS)) send({ t: 'set', w, v: +$(id).value });
+  const four = $('tracks').getAttribute('aria-pressed') === 'true';
+  send({ t: 'set', w: 10, v: four ? 1 : 0 });
+  send({ t: 'set', w: 11, v: four ? 15 : 1 });
+  send({ t: 'set', w: 12, v: four ? 40 : 0 });
+  send({ t: 'set', w: 13, v: $('grain').getAttribute('aria-pressed') === 'true' ? 1 : 0 });
+  send({ t: 'set', w: 5, v: $('play').getAttribute('aria-pressed') === 'true' ? 1 : 0 });
+}
+function toggle(id, after) {
+  $(id).addEventListener('click', () => {
+    const on = $(id).getAttribute('aria-pressed') !== 'true';
+    $(id).setAttribute('aria-pressed', String(on));
+    after(on);
+  });
+}
+toggle('play', (on) => {
+  if (ctx && ctx.state !== 'running') ctx.resume();
+  send({ t: 'set', w: 5, v: on ? 1 : 0 });
+  if (LK.on) { sx(0x59, put32(on ? 1 : 0)); LK.playAsk = { v: on ? 1 : 0, t: performance.now() }; }   // (linked: PLAY is the
+                                                                                   // FM-1's: its answer timed, the link's delay)
+  if (!on) pos = 0;
+});
+// a plain tone past the engine: does this phone's web audio sound at all?
+$('beep').addEventListener('click', async () => {
+  if (ctx.state !== 'running') await ctx.resume();
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  g.gain.value = 0.3; o.frequency.value = 440; o.connect(g).connect(ctx.destination);
+  o.start(); o.stop(ctx.currentTime + 0.5);
+  $('st_ctx').textContent = ctx.state;
+});
+toggle('tracks', () => pushAll());
+toggle('grain', (on) => send({ t: 'set', w: 13, v: on ? 1 : 0 }));
+
+// ---- keys: a semitone each from C
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+NAMES.forEach((nm, k) => {
+  const b = document.createElement('button');
+  b.textContent = nm;
+  if (nm.includes('#')) b.className = 'sharp';
+  b.setAttribute('aria-label', 'Key ' + nm);
+  const on = (e) => { e.preventDefault(); if (b.classList.contains('down')) return; b.classList.add('down'); pageKey(k, 1); };
+  const off = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); pageKey(k, 0); };
+  b.addEventListener('pointerdown', on);
+  b.addEventListener('pointerup', off);
+  b.addEventListener('pointerleave', off);
+  b.addEventListener('pointercancel', off);
+  $('keys').appendChild(b);
+});
+
+// linked, the keys are the FM-1's (its pages, its modes, the loop's notes): sent as its own keys (KEY, 5A: C = its key 7)
+function pageKey(k, on) {
+  if (typeof LK !== 'undefined' && LK.on) {
+    LK.kmask = on ? LK.kmask | (1 << (7 + k)) : LK.kmask & ~(1 << (7 + k));
+    sx(0x5A, put32(LK.kmask));
+  } else send({ t: 'key', k, on });
+}
+
+// ---- the engine
+// a bundled page (phone/bundle.sh) carries the engine and the worklet inside it: no fetch of other files
+async function getWasm() {
+  if (!wasmBytes && window.ENGINE_B64) wasmBytes = Uint8Array.from(atob(window.ENGINE_B64), (c) => c.charCodeAt(0)).buffer;
+  if (!wasmBytes) {
+    const r = await fetch('engine.wasm');
+    if (!r.ok) throw new Error('engine.wasm: ' + r.status);
+    wasmBytes = await r.arrayBuffer();
+  }
+  return wasmBytes;
+}
+function sendReel() {
+  starts = equalStarts(); $('splice').max = SPLICES - 1; send({ t: 'reel', data: reelData, splices: SPLICES });
+  if (LK.on) send({ t: 'layout', then: 'link' });   // (linked: the FM-1 takes the new reel's table)
+}
+
+// ---- presets: the FM-1's own backup format (RLBK: a header, the settings, the splices, the note loop, the samples,
+// a CRC-32), offered as a .zip holding NAME.reel (the download's allowed types have no .reel)
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crcUpd = (c, b) => { for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return c; };
+const u8 = (v) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+function reelFile(p) {                   // the .reel's parts (and the whole file's CRC, for the zip)
+  const d = p.data || reelData, len = Math.min(p.len, d.length), smp = u8(d.subarray(0, len));   // (the engine's samples)
+  const h = new DataView(new ArrayBuffer(40));
+  [0x4B424C52, 1, p.g.length, p.nsplice, p.cur, len, p.loop.length, p.sp.length].forEach((v, i) => h.setUint32(4 * i, v >>> 0, true));
+  const parts = [new Uint8Array(h.buffer), p.g, p.sp, p.loop, smp];
+  let c = 0xFFFFFFFF;
+  for (const x of parts) c = crcUpd(c, x);
+  const tail = new Uint8Array(4); new DataView(tail.buffer).setUint32(0, ~c >>> 0, true);
+  parts.push(tail);
+  return { parts, crc: ~crcUpd(c, tail) >>> 0, size: parts.reduce((a, x) => a + x.length, 0) };
+}
+function zipOf(name, f) {                // one file, stored
+  const nm = new TextEncoder().encode(name), lh = new DataView(new ArrayBuffer(30)), ch = new DataView(new ArrayBuffer(46)), end = new DataView(new ArrayBuffer(22));
+  lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint32(14, f.crc, true); lh.setUint32(18, f.size, true); lh.setUint32(22, f.size, true); lh.setUint16(26, nm.length, true);
+  ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint32(16, f.crc, true); ch.setUint32(20, f.size, true); ch.setUint32(24, f.size, true); ch.setUint16(28, nm.length, true);
+  const cdAt = 30 + nm.length + f.size;
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nm.length, true); end.setUint32(16, cdAt, true);
+  return new Blob([lh.buffer, nm, ...f.parts, ch.buffer, nm, end.buffer]);
+}
+async function unzipReel(ab) {           // the first .reel in a zip (stored or deflated)
+  const v = new DataView(ab);
+  let e = ab.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('not a zip');
+  let o = v.getUint32(e + 16, true);
+  for (let i = 0, n = v.getUint16(e + 10, true); i < n; i++) {
+    const meth = v.getUint16(o + 10, true), csz = v.getUint32(o + 20, true), nl = v.getUint16(o + 28, true), xl = v.getUint16(o + 30, true), cl = v.getUint16(o + 32, true), lo = v.getUint32(o + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(ab, o + 46, nl));
+    o += 46 + nl + xl + cl;
+    if (!/\.reel$/i.test(name) || name.includes('__MACOSX')) continue;
+    const at = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true), raw = new Uint8Array(ab, at, csz);
+    if (meth === 0) return raw;
+    if (meth === 8) return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    throw new Error('zip method ' + meth);
+  }
+  throw new Error('no .reel in the zip');
+}
+function parseReel(b) {                  // a .reel's bytes: checked, then its parts
+  if (b.length < 44) throw new Error('too short for a preset');
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), body = b.subarray(0, b.length - 4);
+  if ((~crcUpd(0xFFFFFFFF, body) >>> 0) !== v.getUint32(b.length - 4, true)) throw new Error('damaged (CRC)');
+  const [magic, ver, gsize, nsplice, cur, len, loopN, spsize] = Array.from({ length: 8 }, (_, i) => v.getUint32(4 * i, true));
+  if (magic !== 0x4B424C52 || ver !== 1) throw new Error('not a REEL-1 preset (or a newer one)');
+  let o = 40;
+  const take = (n) => { const x = b.slice(o, o + n); o += n; return x; };
+  const g = take(gsize), sp = take(spsize), loop = take(loopN);
+  if (o + 2 * len > body.length || nsplice < 1 || nsplice > 32) throw new Error('a preset short of its parts');
+  const data = new Int16Array(len);
+  u8(data).set(b.subarray(o, o + 2 * len));
+  const sv = new DataView(sp.buffer);
+  const st = Array.from({ length: nsplice }, (_, i) => Math.min(len, sv.getUint32(16 * i, true)));
+  return { g, sp, loop, nsplice, cur, len, data, starts: st };
+}
+function applyPreset(p, name) {
+  reelData = p.data; reelName = name; starts = p.starts; $('splice').max = starts.length - 1;
+  computePeaks();
+  LK.presetG = true;
+  if (ready) { LK.loadedP = p; send({ t: 'load', g: p.g, sp: p.sp, loop: p.loop, nsplice: p.nsplice, cur: p.cur, data: p.data }); }
+  else pending = p;
+}
+function showValues(v) {                 // the knobs as the engine has them now (after a preset)
+  const ids = { 0: 'speed', 1: 'size', 2: 'slide', 3: 'morph', 4: 'splice', 6: 'level', 7: 'rmix', 8: 'dmix', 14: 'pitch' };
+  for (const [w, id] of Object.entries(ids)) { $(id).value = v[w]; $(id + '_o').textContent = (fmt[id] || String)(+$(id).value); }
+  $('tracks').setAttribute('aria-pressed', String((v[11] & 14) !== 0));
+  $('grain').setAttribute('aria-pressed', String(v[13] === 1));
+}
+let presetName = 'REEL-1 preset';
+$('save').addEventListener('click', () => { send({ t: 'save' }); });
+async function savePreset(p) {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  const base = (presetName.replace(/\.(wav|zip|reel)$/i, '').replace(/[^\w .-]+/g, '_').slice(0, 40) || 'preset') + '-' + stamp;
+  const blob = zipOf(base + '.reel', reelFile(p));
+  reelMsg = 'Saving ' + base + '.zip (' + (blob.size / 1e6).toFixed(1) + ' MB)…';
+  try {
+    const dl = window.claude && await window.claude.use('downloads');
+    if (dl) await dl.save({ filename: base + '.zip', data: blob });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = base + '.zip'; a.click(); }
+    reelMsg = '';
+  } catch (err) {
+    reelMsg = err && err.code === 'declined' ? '' : 'Not saved: ' + (err.message || err.code || err);
+  }
+}
+
+$('start').addEventListener('click', async () => {
+  if (ctx) { if (ctx.state === 'suspended') await ctx.resume(); return; }
+  $('st_engine').textContent = 'starting…';
+  try {
+    // iPhone: web audio follows the silent switch unless the page asks for media playback (iOS 16.4+)
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    // older iPhones: a media element playing (silence, looped) on the same tap lets web audio past the silent switch
+    try {
+      const n = 4410, w = new DataView(new ArrayBuffer(44 + 2 * n)), t = (o, x) => { for (let i = 0; i < 4; i++) w.setUint8(o + i, x.charCodeAt(i)); };
+      t(0, 'RIFF'); w.setUint32(4, 36 + 2 * n, true); t(8, 'WAVE'); t(12, 'fmt '); w.setUint32(16, 16, true); w.setUint16(20, 1, true);
+      w.setUint16(22, 1, true); w.setUint32(24, SR, true); w.setUint32(28, 2 * SR, true); w.setUint16(32, 2, true); w.setUint16(34, 16, true);
+      t(36, 'data'); w.setUint32(40, 2 * n, true);
+      const el = new Audio(URL.createObjectURL(new Blob([w.buffer], { type: 'audio/wav' })));
+      el.loop = true; el.setAttribute('playsinline', ''); el.play().catch(() => {});
+    } catch {}
+    ctx = new AudioContext({ latencyHint: $('latency').value });   // the device's own rate: the worklet converts
+    if ($('sink').value && ctx.setSinkId) ctx.setSinkId($('sink').value).catch(() => {});
+    const showState = () => { $('st_ctx').textContent = ctx.state; };
+    ctx.onstatechange = showState; showState();
+    if (window.WORKLET_SRC) {
+      try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([window.WORKLET_SRC], { type: 'text/javascript' }))); }
+      catch { await ctx.audioWorklet.addModule('data:text/javascript;base64,' + btoa(window.WORKLET_SRC)); }
+    } else await ctx.audioWorklet.addModule('worklet.js');
+    node = new AudioWorkletNode(ctx, 'reel-engine', { numberOfInputs: 1, outputChannelCount: [2] });
+    node.connect(ctx.destination);
+    node.port.onmessage = (m) => {
+      const d = m.data;
+      if (['report', 'loop', 'peaks', 'layout', 'edited'].includes(d.t)) { onLinkMsg(d); return; }
+      if (d.t === 'wave') {
+        eng = d;
+        if (!LK.on || LK.mode === 'synced') $('splice').max = Math.max(0, d.starts.length - 1);
+        return;
+      }
+      if (d.t === 'ready') {
+        ready = true;
+        LK.cap = d.cap;
+        LK.gsize = d.gsize;
+        $('st_engine').textContent = `running · reel ${(d.cap / SR / 60).toFixed(0)} min`;
+        $('play').disabled = false;
+        $('beep').disabled = false;
+        $('save').disabled = false;
+        $('mic').disabled = false;
+        if (pending) { applyPreset(pending, reelName); pending = null; } else { sendReel(); pushAll(); }
+      } else if (d.t === 'st') {
+        $('st_genes').textContent = d.genes;
+        $('st_peak').textContent = d.peak.toFixed(3);
+        if (MIC.on) $('st_in').textContent = d.inPeak > 0 ? (20 * Math.log10(d.inPeak)).toFixed(0) + ' dBFS' : 'silence';
+        $('st_ctx').textContent = ctx.state;
+        pos = d.pos;
+      } else if (d.t === 'saved') {
+        if (d.keep) {
+          LK.kept = { g: d.g, sp: d.sp, loop: d.loop, nsplice: d.nsplice, cur: d.cur, data: d.data };
+          keptStore(LK.kept).then(() => done(d.keep, 0), () => done(d.keep, 3));   // (DONE once it's kept for good)
+        }
+        else if (restarting) restart(d); else savePreset(d);
+      } else if (d.t === 'loaded') {
+        showValues(d.v);
+        if (LK.on && d.keep && LK.kept) { sendSettings(LK.kept); send({ t: 'layout', then: d.keep }); }
+        else if (LK.on && LK.loadedP) { sendSettings(LK.loadedP); send({ t: 'layout', then: 'link' }); }   // (a preset loaded
+        LK.loadedP = null;                                                     // here: the FM-1 takes it)
+        send({ t: 'set', w: 5, v: $('play').getAttribute('aria-pressed') === 'true' ? 1 : 0 });
+      } else if (d.t === 'error') {
+        $('st_engine').innerHTML = '<span class="err">' + d.msg + '</span>';
+      }
+    };
+    node.port.postMessage({ t: 'wasm', bytes: await getWasm() });
+    $('st_rate').textContent = ctx.sampleRate + ' Hz';
+    const lat = () => { if (ctx) $('st_lat').textContent = Math.round(1000 * ((ctx.baseLatency || 0) + (ctx.outputLatency || 0))) + ' ms'; };
+    lat(); setTimeout(lat, 1500);        // (outputLatency is known once sound runs)
+    $('start').textContent = 'Sound on';
+    $('start').disabled = true;
+  } catch (err) {
+    $('st_engine').innerHTML = '<span class="err">Could not start: ' + err.message + '</span>';
+    ctx = null;
+  }
+});
+
+// ---- the output: the buffer (a change restarts the sound, its state kept), the device where the browser can choose
+let restarting = false;
+$('latency').addEventListener('change', () => {
+  if (!ctx || !ready) return;
+  restarting = true;
+  send({ t: 'save' });                   // (the state, as a preset: back in after the restart)
+});
+function restart(d) {
+  restarting = false;
+  micOff();
+  pending = { g: d.g, sp: d.sp, loop: d.loop, nsplice: d.nsplice, cur: d.cur, len: d.len, data: d.data || reelData, starts };
+  try { ctx.close(); } catch {}
+  ctx = null; node = null; ready = false;
+  $('play').disabled = $('beep').disabled = $('save').disabled = true;
+  $('start').disabled = false; $('start').textContent = 'Start sound';
+  $('st_engine').textContent = 'stopped: press Start sound (the new buffer)';
+}
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function listOutputs() {
+  if (!('setSinkId' in AudioContext.prototype) || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return false;
+  const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default');
+  const sel = $('sink'), keep = sel.value;
+  sel.length = 1;
+  outs.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || 'Output ' + (i + 1); sel.appendChild(o); });
+  sel.value = keep;
+  $('sinkbox').hidden = false;
+  $('names').hidden = outs.length > 0 && outs.every((d) => d.label);   // (no names, or the list cut short: not allowed yet)
+  return true;
+}
+// Chrome names the outputs (and lists them all) only for a page that may use the microphone: asked once, here
+$('names').addEventListener('click', async () => {
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+    st.getTracks().forEach((t) => t.stop());
+    await listOutputs();
+    $('outnote').textContent = '';
+  } catch (err) { $('outnote').textContent = 'Not allowed: the outputs stay unnamed (' + (err.message || err.name) + ')'; }
+});
+function sinkToFM1() {                   // linked: the FM-1's own output, if the list names it and none was chosen
+  if ($('sink').value) return;
+  const o = [...$('sink').options].find((x) => /FM-1/i.test(x.textContent));
+  if (!o) { $('outnote').textContent = 'Linked: to hear it through the FM-1, choose it as the output (Show the devices\' names first).'; return; }
+  $('sink').value = o.value;
+  if (ctx && ctx.setSinkId) ctx.setSinkId(o.value).catch((e) => { $('outnote').textContent = 'Could not switch: ' + e.message; });
+}
+$('sink').addEventListener('change', () => { if (ctx && ctx.setSinkId) ctx.setSinkId($('sink').value).catch((e) => { $('outnote').textContent = 'Could not switch: ' + e.message; }); });
+(async () => {
+  const can = await listOutputs().catch(() => false);
+  if (can && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => listOutputs().catch(() => {}));
+  $('outnote').textContent = can
+    ? 'The FM-1 is listed as "REEL-1 FM-1" while it is connected over USB (a Mac may show an older name, "AMB-1 FM-1"; linked, the FM-1 plays it at its own LEVEL, else at MON). Names show once this site may use the microphone; otherwise the outputs are numbered.'
+    : isIOS
+      ? 'On iPhone the system chooses the output, not the page: the FM-1 plugged in over USB takes it ("REEL-1 FM-1", heard at its MON level); unplugged, the speaker or the headphones. A Bluetooth speaker: Control Center, the AirPlay button on the music tile. In the companion app this becomes a picker.'
+      : 'This browser plays to the system\'s output; choose it in the system\'s sound settings.';
+})();
+
+// ---- the FM-1 link (phone/PROTOCOL.md): HELLO until WELCOME; then the FM-1's settings (SET) and events (EVENT) into the
+// engine, its ASKs answered; STATE and MOD ~30 a second, LAYOUT and VIEW as the reel changes, LOOP as the loop does
+const LK = { kmask: 0, sid: 1 + Math.floor(Math.random() * 0x0FFFFFFE), fmRec: 0, fmRecT: 0, recStopSent: false, seq: 0, mode: null, buf: null, sh: null, presetG: false, want: false, on: false, inp: null, out: null, heard: 0, sent: 0, hello: 0, taken: false, cap: 0, kept: null,
+  len: -1, rec: 0, viewT: 0, viewDue: false, layT: 0, frames: 0, asks: 0, revertAsk: 0 };
+const put32 = (v) => [v & 127, (v >>> 7) & 127, (v >>> 14) & 127, (v >>> 21) & 127, (v >>> 28) & 15];
+const get32 = (b, o) => (b[o] | b[o + 1] << 7 | b[o + 2] << 14 | b[o + 3] << 21 | b[o + 4] << 28) >>> 0;
+function enc(raw) {                      // 7 bytes as 8: their high bits first (app.c's bk_enc)
+  const out = [];
+  for (let i = 0; i < raw.length; i += 7) {
+    let hb = 0;
+    const g = raw.subarray(i, i + 7);
+    g.forEach((x, k) => { hb |= ((x >> 7) & 1) << k; });
+    out.push(hb);
+    g.forEach((x) => out.push(x & 127));
+  }
+  return out;
+}
+function dec(s) {
+  const out = [];
+  for (let i = 0; i < s.length;) {
+    const hb = s[i++];
+    for (let k = 0; k < 7 && i < s.length; k++) out.push(s[i++] | (((hb >> k) & 1) << 7));
+  }
+  return new Uint8Array(out);
+}
+function sx(cmd, body) { if (LK.out) { LK.out.send([0xF0, 0x7D, 0x52, 0x4C, cmd, ...body, 0xF7]); LK.frames++; LK.lastOut = performance.now(); } }
+function linkSay(t) { $('linkst').textContent = t; }
+// the settings, one set: SET from the FM-1 into the engine (counted: seq); what the engine has that the FM-1 doesn't
+// (a page control turned) back as SETTINGS. LK.sh: the FM-1's copy as this page knows it. Linking asks whose first.
+function syncAsk() {
+  LK.mode = 'ask'; LK.buf = new Map();   // (the newest of each block: an answer long in coming keeps no pile)
+  if (LK.choice) {                       // (asked once a page session: linked again after a drop, the same answer;
+    setTimeout(() => syncChoose(LK.choice === 'page', true), 300);   // a moment for the FM-1's SETs to come in)
+    return;
+  }
+  $('syncq').hidden = false;
+  try { $('syncq').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}   // (on a phone it sat off screen:
+}                                                                                      // nothing syncs until answered)
+function forwardSet(region, off, data, keepCur) {
+  LK.seq++;
+  send({ t: 'setblk', region, off, data, taken: LK.taken, seq: LK.seq, keepCur });
+}
+function syncChoose(page, again) {
+  if (LK.mode !== 'ask') return;
+  LK.choice = page ? 'page' : 'fm1';
+  $('syncq').hidden = true;
+  const buf = LK.buf ? [...LK.buf.values()] : [];
+  LK.buf = null;
+  if (!page || !LK.presetG) buf.forEach((b) => forwardSet(b.region, b.off, b.data));   // (the FM-1's first)
+  if (page && !LK.presetG) pushAll();    // (then the page's controls over them; a preset loaded: its settings whole)
+  send({ t: 'one', on: true });
+  LK.mode = 'synced';
+  LK.syncNote = (again ? 'linked again, ' : '') + (page ? 'this page\'s settings sent to the FM-1' : 'the FM-1\'s settings taken');
+}
+$('sync_fm1').addEventListener('click', () => syncChoose(false));
+$('sync_page').addEventListener('click', () => syncChoose(true));
+function syncOut(d) {                    // the engine's settings against the FM-1's: what differs goes across
+  if (LK.mode !== 'synced' || d.seq !== LK.seq) return;   // (a SET still on its way into the engine: not yet)
+  const sh = LK.sh;
+  for (let o = 0; o < d.g.length && o < LK.gsize; o += 32) {
+    const a = d.g.subarray(o, o + 32);
+    if (a.some((x, i) => x !== sh.g[o + i])) { sx(0x56, [0, ...put32(o), ...enc(a)]); sh.g.set(a, o); }
+  }
+  if (LK.taken) for (let o = 0; o < 512; o += 32) {   // (each splice's own values; the table is the same once taken)
+    const a = d.sp.subarray(o, o + 32);
+    if (a.some((x, i) => (i & 15) >= 8 && x !== sh.sp[o + i])) { sx(0x56, [1, ...put32(o), ...enc(a)]); sh.sp.set(a, o); }
+  }
+  if (d.cur !== sh.cur) {                // (the splice chosen here, or a step's: the sequence and the loop move cur)
+    sx(0x56, [2, ...put32(0), ...enc(new Uint8Array(new Uint32Array([d.cur]).buffer))]);
+    sh.cur = d.cur;
+    const now = performance.now();
+    LK.curSent = (LK.curSent || []).filter((x) => now - x.t < 1500);
+    LK.curSent.push({ v: d.cur, t: now });
+  }
+}
+const touched = {};                      // (a control the hand is on: the FM-1's value doesn't move it meanwhile)
+function syncIn(v, sp) {
+  const ids = { 0: 'speed', 1: 'size', 2: 'slide', 3: 'morph', 4: 'splice', 6: 'level', 7: 'rmix', 8: 'dmix', 14: 'pitch' }, now = performance.now();
+  const sh = LK.sh;
+  if (sh && sh.shown >= 0 && sp) {       // (the splice the FM-1 shows: its values, from the engine's table)
+    const o = 16 * sh.shown;
+    v = Object.assign({}, v, { 0: (sp[o + 8] << 24) >> 24, 1: sp[o + 9], 2: sp[o + 10], 3: sp[o + 11], 4: sh.shown });
+  }
+  for (const [w, id] of Object.entries(ids)) {
+    if (now - (touched[id] || 0) < 800 || +$(id).value === v[w]) continue;
+    $(id).value = v[w]; $(id + '_o').textContent = (fmt[id] || String)(+$(id).value);
+  }
+  $('splice').max = Math.max(0, (LK.sh.ns || 1) - 1);
+  if (now - (touched.tracks || 0) > 800) $('tracks').setAttribute('aria-pressed', String((v[11] & 14) !== 0));
+  if (now - (touched.grain || 0) > 800) $('grain').setAttribute('aria-pressed', String(v[13] === 1));
+  if (now - (touched.play || 0) > 800) $('play').setAttribute('aria-pressed', String(v[5] === 1));
+}
+for (const id of [...Object.keys(KNOBS), 'tracks', 'grain', 'play']) {
+  $(id).addEventListener('input', () => { touched[id] = performance.now(); });
+  $(id).addEventListener('click', () => { touched[id] = performance.now(); });
+  $(id).addEventListener('pointerdown', () => { touched[id] = performance.now() + 60000; });
+  $(id).addEventListener('pointerup', () => { touched[id] = performance.now(); });
+}
+function hello() { sx(0x50, [...put32(1), ...put32(0), ...put32(LK.cap), ...put32(SR), ...put32(LK.sid)]); LK.hello = performance.now(); }
+function unlink(why, bye) {
+  if (bye && LK.on) sx(0x5F, []);
+  LK.on = false; LK.taken = false; LK.mode = null; LK.buf = null; LK.kmask = 0;
+  $('syncq').hidden = true;
+  send({ t: 'link', on: false });
+  send({ t: 'one', on: false });
+  linkSay(why);
+}
+$('link').addEventListener('click', async () => {
+  if (LK.want) {
+    LK.want = false; unlink('Not linked', true);
+    $('link').setAttribute('aria-pressed', 'false'); $('link').textContent = 'Link to FM-1';
+    return;
+  }
+  if (!ready) { linkSay('Start sound first'); return; }
+  if (!navigator.requestMIDIAccess) { linkSay('No Web MIDI in this browser (Chrome or Edge, not Safari)'); return; }
+  try {
+    const acc = await navigator.requestMIDIAccess({ sysex: true });
+    const find = (m) => [...m.values()].find((p) => /FM-1/i.test(p.name) && p.state !== 'disconnected');
+    LK.inp = find(acc.inputs); LK.out = find(acc.outputs);
+    if (!LK.inp || !LK.out) { linkSay('No FM-1 among the MIDI ports: connected over USB?'); return; }
+    LK.inp.onmidimessage = (ev) => onFrame(ev.data);
+    acc.onstatechange = () => {          // the FM-1 unplugged, switched off, back: its ports again (else HELLO to a dead one)
+      const i = find(acc.inputs), o = find(acc.outputs);
+      if (!i || !o) {
+        if (LK.on) unlink('The FM-1 went away: waiting for it');
+        if (LK.want) linkSay('The FM-1 went away: waiting for it');
+        return;
+      }
+      if (i !== LK.inp || o !== LK.out || LK.inp.state === 'disconnected') {
+        if (LK.inp) LK.inp.onmidimessage = null;
+        LK.inp = i; LK.out = o;
+        LK.inp.onmidimessage = (ev) => onFrame(ev.data);
+        if (LK.want && !LK.on) { linkSay('The FM-1 is back: saying HELLO'); hello(); }
+      }
+    };
+    LK.want = true; LK.heard = 0;
+    $('link').setAttribute('aria-pressed', 'true'); $('link').textContent = 'Unlink';
+    linkSay('Saying HELLO to ' + LK.out.name + '…');
+    hello();
+  } catch (err) { linkSay('MIDI refused: ' + (err.message || err)); }
+});
+function sendLayout(full, d, recStop) {  // LAYOUT: the length; with the table (full) the splices' starts and rates;
+  const b = [...put32((full ? 1 : 0) | (recStop ? 2 : 0)), ...put32(full ? d.ns : 0), ...put32(d.len)];   // flag 2: REC stopped here
+  if (full) for (let i = 0; i < d.ns; i++) b.push(...put32(d.starts[i]), d.rates[i] & 127);
+  sx(0x53, b);
+}
+function askPeaks(id, first, n, cols) { send({ t: 'peaks', id, first, n, cols }); }
+function sendOverview() {                // VIEW 0: a column each cap / 232 samples, as far as recorded
+  const per = Math.floor(LK.cap / 232), cols = Math.min(232, Math.ceil(Math.max(0, LK.len) / per));
+  askPeaks(0, 0, cols * per, cols);
+  LK.viewT = performance.now(); LK.viewDue = false;
+}
+function sendLoop(bytes) {               // LOOP: in chunks of 256
+  for (let off = 0; off < bytes.length; off += 256)
+    sx(0x58, [...put32(bytes.length), ...put32(off), ...enc(bytes.subarray(off, off + 256))]);
+}
+function sendSettings(p) {               // SETTINGS: a preset's G and splice table, by 32-byte blocks
+  const g = p.g.subarray(0, Math.min(p.g.length, LK.gsize));
+  if (LK.sh) { LK.sh.g.set(g); LK.sh.sp.set(p.sp.subarray(0, 512)); }
+  for (let o = 0; o < g.length; o += 32) sx(0x56, [0, ...put32(o), ...enc(g.subarray(o, o + 32))]);
+  for (let o = 0; o < 512 && o < p.sp.length; o += 32) sx(0x56, [1, ...put32(o), ...enc(p.sp.subarray(o, o + 32))]);
+}
+const done = (id, rc) => sx(0x55, [...put32(id), ...put32(rc)]);
+function onFrame(d) {
+  if (d.length < 6 || d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x52 || d[3] !== 0x4C) return;
+  const cmd = d[4], b = d.subarray(5, d.length - 1);
+  LK.heard = performance.now();
+  if (cmd === 0x45) {                    // BUSY: the FM-1 is linked to another page (this one's session: keep asking)
+    if (b.length >= 5 && get32(b, 0) === LK.sid) linkSay('The FM-1 is linked to another page: waiting for it to let go');
+    return;
+  }
+  if (cmd === 0x40) {                    // WELCOME: the versions and the sizes (and the session it answers: ours only)
+    if (b.length >= 25 && get32(b, 20) !== LK.sid) return;
+    if (!LK.want) {                      // (unlinked meanwhile: a WELCOME on its way, to a HELLO sent just before; taken,
+      if (!LK.on) sx(0x5F, []);          // it linked this page again unseen and kept the FM-1 linked: BYE instead)
+      return;
+    }
+    const v = [0, 5, 10, 15].map((o) => get32(b, o));
+    if (v[0] !== 1) { linkSay('The FM-1 speaks protocol ' + v[0] + ': update ' + (v[0] > 1 ? 'this page' : 'the FM-1')); return; }
+    if (v[1] !== LK.gsize || v[2] !== 16 || v[3] !== 32) {   // (the settings' size: this page's engine's, the FM-1's)
+      linkSay(`Sizes differ (the FM-1 ${v.slice(1).join(', ')}, this page ${LK.gsize}, 16, 32): update ` +
+        (v[1] > LK.gsize ? 'this page' : 'the FM-1')); return;
+    }
+    if (!LK.on) {
+      LK.on = true; LK.taken = false; LK.len = -1;
+      LK.sh = { g: new Uint8Array(LK.gsize), sp: new Uint8Array(512), cur: 0, ns: 1, shown: -1 };
+      send({ t: 'link', on: true });
+      syncAsk();
+      send({ t: 'layout', then: 'link' });   // (its answer: LAYOUT with the table, then VIEW 0)
+      linkSay('Linked to ' + LK.out.name);
+      sinkToFM1();
+    }
+    return;
+  }
+  if (!LK.on || !LK.want) return;
+  if (cmd === 0x42 && b.length >= 7) {   // SET: the FM-1's copy noted; into the engine (asking: kept till answered)
+    const region = b[0], off = get32(b, 1), data = dec(b.subarray(6)), sh = LK.sh;
+    if (region === 0 && off + data.length <= LK.gsize) sh.g.set(data, off);
+    else if (region === 1 && off + data.length <= 512) sh.sp.set(data, off);
+    else if (region === 2 && data.length >= 8) {
+      const v = new DataView(data.buffer), c = v.getUint32(0, true), now = performance.now();
+      sh.cur = c; sh.ns = v.getUint32(4, true);
+      if (data.length >= 12) sh.shown = v.getUint32(8, true);   // (the splice the FM-1 shows: its SELECT's)
+      // (the FM-1 sending back a splice this page sent a moment ago, a step behind the engine now: noted, not put
+      // into the engine again, or the engine is thrown back a step and the two fight over cur)
+      if (LK.mode !== 'ask' && (LK.curSent || []).some((x) => x.v === c && now - x.t < 1500)) { forwardSet(2, off, data, true); return; }
+    }
+    if (LK.mode === 'ask') LK.buf.set(region + ':' + off, { region, off, data }); else forwardSet(region, off, data);
+  } else if (cmd === 0x43 && b.length >= 1) {   // EVENT
+    const t = b[0];
+    if (t === 1) send({ t: 'ev', type: 1, held: get32(b, 1), note: get32(b, 6) - 128, seq: get32(b, 11), order: b.slice(17, 17 + b[16]) });
+    else if (t === 2) {
+      const v = Array.from({ length: 10 }, (_, i) => get32(b, 1 + 5 * i));
+      if (v[6] && !LK.fmRec) LK.fmRecT = performance.now();   // (the FM-1's REC on: when)
+      if (LK.playAsk && v[0] === LK.playAsk.v) { LK.delay = Math.round(performance.now() - LK.playAsk.t); LK.playAsk = null; }
+      if (!v[6]) LK.recStopSent = false;
+      LK.fmRec = v[6];
+      send({ t: 'ev', type: 2, v });
+    }
+    else if (t === 8) LK.taken = true;
+    else send({ t: 'ev', type: t, a: get32(b, 1) });
+  } else if (cmd === 0x44 && b.length >= 25) {   // ASK
+    const [id, what, x, y, z] = [0, 5, 10, 15, 20].map((o) => get32(b, o));
+    LK.asks++;
+    if (what === 1) askPeaks(id, x, y, Math.min(z, 232));
+    else if (what === 2) send({ t: 'cut', ask: id, d: x, s0: y, s1: z });
+    else if (what === 3) send({ t: 'clear', ask: id });
+    else if (what === 4) send({ t: 'save', keep: id });
+    else if (what === 5) {
+      if (!LK.kept) done(id, 1);
+      else { LK.revertAsk = id; send({ t: 'load', keep: id, ...LK.kept }); }
+    } else done(id, 2);
+  } else if (cmd === 0x4F) { LK.want = false; unlink('The FM-1 said BYE'); $('link').setAttribute('aria-pressed', 'false'); $('link').textContent = 'Link to FM-1'; }
+}
+function onLinkMsg(d) {                  // (the worklet's answers, while linked)
+  if (!LK.on || !LK.want) return;
+  if (d.t === 'report') {
+    sx(0x52, enc(d.st));
+    const mk = d.mod.join(',');          // (the modulation only when it changed: Web MIDI has no flow control, and
+    if (mk !== LK.modLast || performance.now() - LK.modT > 1000) {   // frames Chrome can't send yet wait in it)
+      sx(0x57, enc(d.mod)); LK.modLast = mk; LK.modT = performance.now();
+    }
+    syncOut(d);
+    if (d.v && LK.mode === 'synced') syncIn(d.v, d.sp);
+    const now = performance.now();
+    if (d.len !== LK.len && now - LK.layT >= 100) {   // the length changed (recording, an edit): LAYOUT, then VIEW 0
+      LK.len = d.len; LK.layT = now;
+      sendLayout(false, { len: d.len });
+      LK.viewDue = true;
+    }
+    LK.rec = d.rec;
+    if (LK.fmRec && !d.rec && now - LK.fmRecT > 400 && !LK.recStopSent) {   // (the engine stopped REC itself: its reel full,
+      sendLayout(false, { len: d.len }, true);                             // SOS>END at the end: the FM-1's off too)
+      LK.recStopSent = true;
+    }
+    if (LK.viewDue && now - LK.viewT >= (d.rec ? 1000 : 100)) sendOverview();
+  } else if (d.t === 'loop') sendLoop(d.bytes);
+  else if (d.t === 'peaks') sx(0x54, [...put32(d.id), ...put32(d.id ? d.first : 0), ...put32(d.id ? d.n : LK.cap), ...put32(d.cols), ...d.pk]);
+  else if (d.t === 'layout') {
+    LK.len = d.len;
+    sendLayout(true, d);
+    sendOverview();
+    if (d.then && d.then !== 'link') { done(d.then, 0); }
+  } else if (d.t === 'edited') {
+    LK.len = d.len;
+    sendLayout(false, { len: d.len });
+    sendOverview();
+    done(d.ask, d.rc);
+  }
+}
+setInterval(() => {                      // HELLO until linked; PINGs; the FM-1 gone quiet
+  if (!LK.want) return;
+  const now = performance.now();
+  if (!LK.on) { if (now - LK.hello >= 500) hello(); return; }
+  if (now - LK.sent >= 500 && now - (LK.lastOut || 0) >= 400) { sx(0x51, put32(++LK.pings & 0x0FFFFFFF)); LK.sent = now; }   // (only when nothing else went)
+  if (now - LK.heard > 2000) { unlink('The FM-1 went quiet: saying HELLO again'); }
+  $('linkst').textContent = `Linked to ${LK.out.name}` + (LK.mode === 'ask' ? ' · answer "whose settings?" below: nothing syncs till then' : LK.syncNote ? ' · ' + LK.syncNote : '') +
+    ` · ${LK.frames} frames out` + (LK.delay != null ? ` · PLAY answered in ${LK.delay} ms` : '');
+}, 100);
+LK.pings = 0;
+
+// ---- the FM-1's SAVE held, linked: the reel kept in this browser (IndexedDB: a reload keeps it, for REVERT)
+function keptDb() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open('reel1-phone', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kept');
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+}
+async function keptStore(p) {
+  const db = await keptDb();
+  await new Promise((ok, no) => { const t = db.transaction('kept', 'readwrite'); t.objectStore('kept').put(p, 'saved'); t.oncomplete = ok; t.onerror = () => no(t.error); });
+}
+(async () => {
+  try {
+    const db = await keptDb();
+    const p = await new Promise((ok) => { const r = db.transaction('kept').objectStore('kept').get('saved'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
+    if (p && !LK.kept) LK.kept = p;
+  } catch {}
+})();
+
+// ---- the input: the mic (no echo cancelling, noise suppression or gain riding: it's an instrument's input)
+const MIC = { on: false, stream: null, src: null };
+async function listInputs() {
+  const ins = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default');
+  const sel = $('micdev'), keep = sel.value;
+  sel.length = 1;
+  ins.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || 'Input ' + (i + 1); sel.appendChild(o); });
+  sel.value = keep;
+}
+function micOff() {
+  try { if (navigator.audioSession && MIC.on) navigator.audioSession.type = 'playback'; } catch {}
+  if (MIC.src) try { MIC.src.disconnect(); } catch {}
+  if (MIC.stream) MIC.stream.getTracks().forEach((t) => t.stop());
+  MIC.on = false; MIC.stream = null; MIC.src = null;
+  send({ t: 'mic', on: false });
+  $('mic').setAttribute('aria-pressed', 'false'); $('mic').textContent = 'Microphone off'; $('st_in').textContent = '–';
+}
+async function micOn() {
+  const dev = $('micdev').value;
+  // (iPhone: the page asked for playback only, past the silent switch; recording needs play-and-record, or iOS says
+  // "AudioSession category is not compatible with audio capture")
+  let asWas = navigator.audioSession ? navigator.audioSession.type : 'none', asNow = asWas;
+  try { if (navigator.audioSession) { navigator.audioSession.type = 'play-and-record'; asNow = navigator.audioSession.type; } }
+  catch (e) { asNow = 'refused: ' + (e.message || e.name); }
+  MIC.as = `audio session ${asWas} → ${asNow}`;
+  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } };
+  if (dev) audio.deviceId = { exact: dev };
+  try {
+    MIC.stream = await navigator.mediaDevices.getUserMedia({ audio });
+    MIC.src = ctx.createMediaStreamSource(MIC.stream);
+    MIC.src.connect(node);
+    MIC.on = true;
+    send({ t: 'mic', on: true });
+    $('mic').setAttribute('aria-pressed', 'true'); $('mic').textContent = 'Microphone on';
+    const tr = MIC.stream.getAudioTracks()[0];
+    $('st_in').textContent = tr ? tr.label || 'on' : 'on';
+    listInputs().catch(() => {}); listOutputs().catch(() => {});   // (allowed now: the devices' names)
+  } catch (err) { const as = MIC.as; micOff(); $('st_in').textContent = 'Not allowed: ' + (err.message || err.name) + ' (' + as + ')'; }
+}
+$('mic').addEventListener('click', () => { if (MIC.on) micOff(); else micOn(); });
+$('micdev').addEventListener('change', () => { if (MIC.on) { micOff(); micOn(); } });
+if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) listInputs().catch(() => {});
+
+// a WAV read by the page from the file itself: its header, then only the frames the reel takes (3 min), so a long
+// file never sits whole in memory (Safari reloads a tab that runs out). PCM 8/16/24/32 bit or float 32, any rate.
+async function readWavFile(f) {
+  const rd4 = async (o, n) => new DataView(await f.slice(o, o + n).arrayBuffer());
+  const tag = (v, o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+  const h = await rd4(0, 12);
+  if (h.byteLength < 12 || tag(h, 0) !== 'RIFF' || tag(h, 8) !== 'WAVE') return null;   // not a WAV
+  let o = 12, fmt = null, data = null;
+  while (o + 8 <= f.size && !data) {
+    const c = await rd4(o, 8), id = tag(c, 0), len = c.getUint32(4, true);
+    if (id === 'fmt ') {
+      const v = await rd4(o + 8, Math.min(len, 40));
+      fmt = { code: v.getUint16(0, true), ch: v.getUint16(2, true), rate: v.getUint32(4, true), bits: v.getUint16(14, true) };
+      if (fmt.code === 0xfffe && len >= 26) fmt.code = v.getUint16(24, true);
+    } else if (id === 'data') data = [o + 8, Math.min(len || f.size, f.size - o - 8)];
+    o += 8 + len + (len & 1);
+  }
+  if (!fmt || !data) throw new Error('WAV without fmt or data');
+  const B = fmt.bits / 8, fb = B * fmt.ch;
+  if (![1, 2, 3, 4].includes(B) || !(fmt.code === 1 || (fmt.code === 3 && B === 4))) throw new Error(`WAV format ${fmt.code}, ${fmt.bits} bit not read`);
+  const total = Math.floor(data[1] / fb), want = Math.min(total, Math.ceil(MIN * 60 * fmt.rate) + 2);
+  const v = new DataView(await f.slice(data[0], data[0] + want * fb).arrayBuffer());
+  const smp = (p) => fmt.code === 3 ? v.getFloat32(p, true) : B === 2 ? v.getInt16(p, true) / 32768 : B === 3
+    ? ((v.getUint8(p) | v.getUint8(p + 1) << 8 | v.getInt8(p + 2) << 16) / 8388608) : B === 4 ? v.getInt32(p, true) / 2147483648 : (v.getUint8(p) - 128) / 128;
+  const frame = (i) => { let a = 0; for (let c = 0, p = i * fb; c < fmt.ch; c++, p += B) a += smp(p); return a / fmt.ch; };
+  const n = Math.min(MIN * 60 * SR, Math.floor((want - 1) * SR / fmt.rate) + 1), d = new Int16Array(n), r = fmt.rate / SR;
+  for (let i = 0; i < n; i++) {
+    const x = i * r, j = Math.floor(x), fr = x - j;
+    const y = fr ? frame(j) * (1 - fr) + frame(Math.min(j + 1, want - 1)) * fr : frame(j);
+    d[i] = Math.max(-32767, Math.min(32767, Math.round(y * 32767)));
+  }
+  return { d, cut: total > want };
+}
+// other files: the browser decodes them whole (a long one may be too much for a phone)
+async function decode(ab) {
+  const buf = await (ctx || new OfflineAudioContext(1, SR, SR)).decodeAudioData(ab);
+  const n = Math.min(MIN * 60 * SR, Math.floor(buf.length * SR / buf.sampleRate)), d = new Int16Array(n), r = buf.sampleRate / SR;
+  const chs = []; for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+  const at = (j) => { let a = 0; for (const ch of chs) a += ch[Math.min(j, buf.length - 1)]; return a / chs.length; };
+  for (let i = 0; i < n; i++) { const x = i * r, j = Math.floor(x), fr = x - j; d[i] = Math.max(-32767, Math.min(32767, Math.round((at(j) * (1 - fr) + at(j + 1) * fr) * 32767))); }
+  return { d, cut: buf.length * SR / buf.sampleRate > n };
+}
+async function onFile(ev) {
+  const files = $('file').files;
+  reelMsg = `picker returned (${ev.type}): ${files ? files.length : 'no list'} file(s)`;
+  const f = files && files[0];
+  if (!f) return;
+  reelMsg = 'Loading ' + f.name + ' (' + (f.size / 1e6).toFixed(1) + ' MB, ' + (f.type || 'no type') + ')…';
+  try {
+    const head = new Uint8Array(await f.slice(0, 4).arrayBuffer()), tag = String.fromCharCode(...head);
+    if (tag === 'PK\x03\x04' || tag === 'RLBK') {   // a preset
+      const ab = await f.arrayBuffer();
+      const p = parseReel(tag === 'RLBK' ? new Uint8Array(ab) : await unzipReel(ab));
+      presetName = f.name;
+      applyPreset(p, f.name.replace(/\.(zip|reel)$/i, ''));
+      reelMsg = '';
+      $('file').value = '';
+      return;
+    }
+    const r = (await readWavFile(f)) || (await decode(await f.arrayBuffer()));
+    presetName = f.name;
+    reelData = r.d; reelName = f.name + (r.cut ? ' (first 3 min)' : '');
+    reelMsg = '';
+    computePeaks(); sendReel();
+  } catch (err) {
+    reelMsg = 'Could not read ' + f.name + ': ' + err.message;
+  }
+  $('file').value = '';
+}
+$('file').addEventListener('change', onFile);
+$('file').addEventListener('click', () => { reelMsg = 'picker open…'; });
+
+// ---- CPU: the heaviest of this page's settings (4 tracks, GRAIN, reverb, delay), 10 s rendered as fast as it goes
+$('bench').addEventListener('click', async () => {
+  $('st_cpu').textContent = 'measuring…';
+  $('bench').disabled = true;
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    const { instance } = await WebAssembly.instantiate(await getWasm(), {});
+    const e = instance.exports;
+    e.init();
+    new Int16Array(e.memory.buffer, e.reel_ptr(), e.reel_cap()).set(reelData.subarray(0, e.reel_cap()));
+    e.set_reel(Math.min(reelData.length, e.reel_cap()), SPLICES);
+    [[10, 1], [11, 15], [12, 40], [1, 80], [13, 1], [7, 60], [8, 50], [5, 1]].forEach(([w, v]) => e.set(w, v));
+    const secs = 10, blocks = Math.round(secs * SR / e.blk());
+    const t0 = performance.now();
+    for (let b = 0; b < blocks; b++) e.render();
+    const ms = (performance.now() - t0) / secs;
+    $('st_cpu').textContent = `${ms.toFixed(1)} ms per second of sound = ${(ms / 10).toFixed(2)} % of one core (4 tracks, GRAIN, reverb, delay)`;
+  } catch (err) {
+    $('st_cpu').innerHTML = '<span class="err">' + err.message + '</span>';
+  }
+  $('bench').disabled = false;
+});
+
+reelData = sampleReel();
+starts = equalStarts();
+computePeaks();
+loop();
+setInterval(() => { if (ready) send({ t: 'wave', cols: wave.width }); }, 250);
+$('testreel').addEventListener('click', () => {   // the generated sample reel again (linked: the FM-1 takes its splices)
+  reelData = sampleReel(); reelName = 'Sample reel: generated tones'; presetName = 'REEL-1 preset'; LK.presetG = false;
+  computePeaks();
+  if (ready) sendReel();
+});
+</script>

@@ -52,9 +52,9 @@ turn K4 8
 tap GLO
 wait 400
 shot global.png
-turn PRESET 1
+turn SELECT -9
 wait 30
-expect page 25
+expect page 15
 turn K2 -100 3
 turn K2 50
 wait 30

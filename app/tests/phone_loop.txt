@@ -1,0 +1,71 @@
+# phone mode, step 3f: linked, the modulation (MOD) and the note loop (LOOP) are the phone's: MOD's targets into
+# mod_now (the rest 0), a loop (in one frame, then 40 notes in two) into the FM-1's idle engine for the LOOP page.
+# SAVE while linked keeps the FM-1's own loop; BYE: its own loop back, and after a reboot too. The frames:
+# tools/phone_check.py mod 2=0.5 6=-0.25; mod 2=0.25; loop 44100 0:0:1:0 11025:0:0:0; loop 40000 (40 notes).
+#   app/build/host/reel_host app/tests/phone_loop.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 500
+tap REC
+usbplay stop
+wait 30
+# the FM-1's own loop: 4 notes
+tap SEQ
+turn PRESET 9
+turn PRESET -1
+wait 30
+expect page 23
+turn ALGO -9
+tap EDIT
+wait 30
+key 7 down
+wait 100
+key 7 up
+wait 200
+key 11 down
+wait 100
+key 11 up
+wait 100
+tap EDIT
+wait 50
+expect loop 2
+expect loop_notes 4
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 100
+expect phone 1
+# the phone's modulation
+sysex F0 7D 52 4C 57 40 02 02 00 20 06 00 70 F7
+wait 30
+expect phone_mods 1
+expect mod_pitch 50
+expect mod_level -25
+sysex F0 7D 52 4C 57 00 01 02 00 10 F7
+wait 30
+expect mod_pitch 25
+expect mod_level 0
+# the phone's note loop on the LOOP page
+sysex F0 7D 52 4C 58 20 00 00 00 00 00 00 00 00 00 20 4C 4F 4F 50 44 2C 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 11 2B 00 00 00 00 00 00 00 F7
+wait 30
+expect phone_loops 1
+expect loop_notes 2
+shot phone_loop.png
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+sysex F0 7D 52 4C 58 50 02 00 00 00 00 00 00 00 00 20 4C 4F 4F 50 40 1C 00 00 00 28 00 00 00 00 00 00 00 00 00 00 00 00 00 08 01 00 00 68 03 00 00 10 01 00 00 00 50 07 00 20 00 02 01 00 00 38 0B 40 00 00 03 00 00 00 20 00 0F 00 00 04 01 00 00 01 08 13 00 00 05 00 00 00 00 70 17 00 00 06 01 00 00 00 58 1B 00 00 07 00 00 00 00 40 1F 00 00 00 08 01 00 00 28 23 00 00 00 09 00 00 00 10 27 40 00 00 0A 01 00 00 78 00 2A 00 00 0B 00 00 00 01 60 2E 00 00 00 01 00 02 00 48 32 00 00 01 00 04 00 00 30 36 00 00 02 08 01 00 00 18 3A 00 00 10 03 00 00 00 00 3E 00 00 00 04 01 00 00 68 42 00 00 00 05 00 00 00 50 00 46 00 00 06 01 00 00 00 38 4A 00 00 07 00 00 00 00 20 4E 00 00 08 01 00 00 00 08 52 00 00 09 08 00 00 00 70 55 00 00 10 0A 01 00 00 58 59 00 20 00 0B 00 00 00 40 5D 40 00 00 00 01 00 00 28 00 61 00 00 01 00 00 00 01 10 65 00 00 02 01 00 00 00 78 69 00 00 03 00 00 00 00 60 6D 00 00 04 00 01 00 00 48 71 00 00 00 05 00 00 00 F7
+sysex F0 7D 52 4C 58 50 02 00 00 00 00 02 00 00 00 00 30 75 00 00 06 01 00 00 00 18 79 00 00 07 00 00 00 00 00 7D 00 00 08 18 01 00 00 68 00 00 00 30 09 00 00 00 50 04 00 60 00 0A 01 00 00 38 08 40 00 00 0B 00 00 00 20 01 0C 00 00 00 01 00 00 03 08 10 00 00 01 00 00 04 00 70 14 00 00 02 01 08 00 00 58 18 00 00 03 00 00 00 00 F7
+wait 30
+expect phone_loops 2
+expect loop_notes 40
+# SAVE pressed: the settings and the FM-1's own loop (not the phone's) kept
+tap SAVE
+wait 100
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+# BYE: its own loop back
+sysex F0 7D 52 4C 5F F7
+wait 100
+expect phone 0
+expect loop_notes 4
+expect loop 2
+reboot
+wait 600
+expect loop_notes 4

@@ -1,0 +1,48 @@
+# phone mode, step 3a: the link (phone/PROTOCOL.md). HELLO answered by WELCOME, linked; PINGs both ways; 2 s quiet:
+# standalone; a HELLO of another version: answered, not linked; BYE: standalone at once.
+#   app/build/host/reel_host app/tests/phone.txt app/build/host
+wait 600
+expect phone 0
+sysex_out
+# HELLO: version 1, engine build 0, reel capacity 7938000 (0x791FD0), rate 44100 (0xAC44)
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 30
+expect phone 1
+expect phone_links 1
+# WELCOME: version 1, glob_t 804, splice_t 16, NSPLICE 32, the HELLO's session (none: 0)
+expect_sysex F0 7D 52 4C 40 01 00 00 00 00 24 06 00 00 00 10 00 00 00 00 20 00 00 00 00 00 00 00 00 00 F7
+# the phone's PINGs keep the link
+wait 500
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+wait 500
+sysex F0 7D 52 4C 51 02 00 00 00 00 F7
+wait 500
+sysex F0 7D 52 4C 51 03 00 00 00 00 F7
+shot phone_linked.png
+wait 500
+sysex F0 7D 52 4C 51 04 00 00 00 00 F7
+wait 500
+expect phone 1
+expect phone_pings >3
+expect_sysex F0 7D 52 4C 41 02 00 00 00 00 F7
+# quiet for 2 s: standalone
+wait 2100
+expect phone 0
+# a HELLO of version 2: answered, not linked
+sysex_out
+sysex F0 7D 52 4C 50  02 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 30
+expect phone 0
+expect_sysex F0 7D 52 4C 40 01 00 00 00 00 24 06 00 00 00 10 00 00 00 00 20 00 00 00 00 00 00 00 00 00 F7
+# linked again, then BYE
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 30
+expect phone 1
+expect phone_links 2
+sysex F0 7D 52 4C 5F F7
+wait 30
+expect phone 0
+# the backup still answers beside it
+sysex F0 7D 52 4C 01 F7
+wait 200
+expect phone 0

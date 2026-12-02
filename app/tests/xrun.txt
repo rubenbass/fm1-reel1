@@ -1,0 +1,21 @@
+# The CPU guard: a late sound (an xrun: a click on the device) cuts the genes at once, even while the CPU's reading,
+# an average, stays under 95 %; after 3 s without one they come back, but not to where it was late (the cap then,
+# less 2) until 20 s without one
+#   app/build/host/reel_host app/tests/xrun.txt app/build/host
+wait 600
+expect gene_cap 16
+expect xrun 1
+wait 50
+expect gene_cap 14
+wait 150
+expect xrun 1
+wait 50
+expect gene_cap 12
+# the ceiling: 12 (14 then, less 2): 3 s on, nothing back above it
+wait 4000
+expect gene_cap 12
+# 20 s without a click: the ceiling gone, back to 16 one every half second
+wait 17000
+expect gene_cap 15
+wait 2000
+expect gene_cap 16

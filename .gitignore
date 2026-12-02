@@ -2,3 +2,5 @@ app/build/
 app/web/words/
 .DS_Store
 backups/
+.venv/
+phone/poc/build/

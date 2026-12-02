@@ -1,5 +1,5 @@
 {
-  "what": "A tape-reel sampler: record from a phone or computer over USB, cut the reel into splices and play them as overlapping genes on four drifting tracks, with sequencer, note loop, ARP, chords, delay, reverb freeze, EQ, LFOs and macros.",
+  "what": "A tape-reel sampler: record from a phone or computer over USB, cut the reel into splices and play them as overlapping genes on four drifting tracks, with sequencer, note loop, ARP, chords, delay, reverb freeze, EQ, LFOs and macros. New in 5.0: a MIDI page (clock in and out, tracks that follow it, notes in and out) and, as a beta, phone mode, the FM-1 as the controls and screen of a web page running its engine with a 3-minute reel.",
   "author": "Ruben Bass",
   "kinds": [
     "other"

@@ -53,17 +53,17 @@ wait 30
 expect loop 2
 tap PLAY
 wait 60
-expect cur 2
+expect playing_cur 2
 expect play_note 4
 wait 300
-expect cur 2
+expect playing_cur 2
 expect play_note 7
 wait 400
-expect cur 2
+expect playing_cur 2
 shot loopto.png
 turn K3 1
 wait 30
 expect loop_to 2
 wait 800
-expect cur 2
+expect playing_cur 2
 tap PLAY

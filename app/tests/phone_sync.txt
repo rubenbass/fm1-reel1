@@ -1,0 +1,52 @@
+# phone mode, page 16 (the author's answers): one phone at a time (its session in HELLO: another gets BUSY), the
+# phone's page's keys through the FM-1 (KEY, 5A), REC stopped by the phone clears the FM-1's (LAYOUT flag 2: the
+# length 25600, as recorded here), and the FM-1's saved settings back when the phone goes (a linked setup is the
+# phone's: a preset there).
+#   app/build/host/reel_host app/tests/phone_sync.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 500
+tap REC
+usbplay stop
+wait 30
+expect samples 25600
+expect octave 0
+# linked, session 5
+sysex_out
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  05 00 00 00 00  F7
+wait 30
+expect phone 1
+expect_sysex F0 7D 52 4C 40 01 00 00 00 00 24 06 00 00 00 10 00 00 00 00 20 00 00 00 00 05 00 00 00 00 F7
+# another phone (session 9): BUSY, its session; still linked to 5
+sysex_out
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  09 00 00 00 00  F7
+wait 30
+expect phone 1
+expect phone_busy 1
+expect_sysex F0 7D 52 4C 45 09 00 00 00 00 F7
+# the page's key E (the FM-1's key 11) down and up (ENV: the keys play notes)
+tap ENV
+wait 30
+sysex F0 7D 52 4C 5A 00 10 00 00 00 F7
+wait 50
+expect note 4
+sysex F0 7D 52 4C 5A 00 00 00 00 00 F7
+wait 50
+# a setting changed while linked (OCT+)
+tap OCT+
+wait 30
+expect octave 1
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+# REC on the FM-1; the phone stops it (its reel full): the FM-1's REC off too
+tap REC
+wait 100
+expect recording 1
+sysex F0 7D 52 4C 53 02 00 00 00 00 00 00 00 00 00 00 48 01 00 00 F7
+wait 30
+expect recording 0
+# BYE: its saved settings back (the octave as saved)
+sysex F0 7D 52 4C 5F F7
+wait 100
+expect phone 0
+expect octave 0

@@ -5,7 +5,9 @@
 #pragma once
 #include <stdint.h>
 
+#ifndef REEL_N                           /* (phone mode's WebAssembly build: its own, minutes long) */
 #define REEL_N 120000u                   /* the reel's samples: 2.7 s at 44.1 kHz, 5.4 s at 22.05, 10.9 s at 11.025 */
+#endif
 #define NSPLICE 32u
 #define NSTEP 16u
 #define E_FS 44100.0f
@@ -18,7 +20,9 @@ enum { TGT_OFF, TGT_SPEED, TGT_PITCH, TGT_SIZE, TGT_SLIDE, TGT_MORPH, TGT_LEVEL,
        TGT_EQLO, TGT_EQHI,               /* (EQ LOW, HIGH: the four low bands, the four high, +-12 dB) */
        TGT_LEN1, TGT_LEN2, TGT_LEN3, TGT_LEN4,   /* each track's LENGTH: up to +-8 steps */
        TGT_STEP,                         /* track t's step s: TGT_STEP + t x NSTEP + s, its splice moved over the reel's */
-       NTGT = TGT_STEP + 4 * 16 };
+       TGT_FINE = TGT_STEP + 4 * 16,     /* GLOBAL's FINE: a full depth's +-100 cents (after the steps: saved routes keep
+                                          * their targets) */
+       NTGT };
 #define NLFO 4u
 #define NMENV 2u
 #define NMACRO 4u
@@ -141,7 +145,25 @@ typedef struct {                         /* the global settings (SAVE keeps them
     uint8_t mod_all_off;                 /* GLO's MOD: every modulation off */
     int8_t mod_amt;                      /* GLO's MOD DEPTH: every route's depth x (100 + mod_amt) %, -100 .. 100 */
     uint8_t rsv6;
+    int8_t lfo_off[NLFO];                /* each LFO's OFFSET -100 .. 100: its wave moved, still -1 .. 1 ((wave + o) / (1 + |o|):
+                                          * 100 runs 0 .. 1, never through 0; 0 as it was) */
+    /* GLOBAL's MIDI page (0 everywhere: off, as before it; saved before it: 0). USB and the TRS jack (in only); no
+     * Bluetooth in REEL-1 (ble = false: the reel has the pool) */
+    uint8_t mi_usb, mi_trs;              /* CLOCK IN: from each port, on / off */
+    int8_t mi_div;                       /* CLOCK IN: its tempo x 1/4, 1/2, 1, 2, 4 (-2 .. 2) */
+    uint8_t mi_trk;                      /* FOLLOW: the tracks that follow the clock (0 all, else bit t: track t + 1) */
+    uint8_t mi_noss, mi_norst;           /* FOLLOW: Start / Stop run PLAY; Start sends them to step 1 (0: on) */
+    uint8_t mo_usb;                      /* CLOCK OUT: to USB, on / off */
+    int8_t mo_div;                       /* CLOCK OUT: its tempo x 1/4 .. 4 (-2 .. 2) */
+    uint8_t mo_noss;                     /* CLOCK OUT: Start / Stop sent (0: on) */
+    uint8_t ni_usb, ni_trs;              /* NOTES IN: from each port, on / off */
+    uint8_t ni_ch;                       /* NOTES IN: 0 any channel, else 1 .. 16 */
+    uint8_t no_usb;                      /* NOTES OUT: to USB, on / off */
+    uint8_t no_ch;                       /* NOTES OUT: channel 1 .. 16 (0 .. 15) */
+    uint8_t no_what;                     /* NOTES OUT: NO_BOTH the keys and track 1's sequence, NO_KEYS, NO_SEQ */
+    uint8_t rsv7;
 } glob_t;
+enum { NO_BOTH, NO_KEYS, NO_SEQ, NNO };
 
 /* the settings: the UI writes, the engine reads */
 extern volatile glob_t G;
@@ -174,7 +196,9 @@ extern volatile int32_t play_note;       /* the note sounding (semitones), for t
 extern volatile int32_t trk_step[NTRACK];   /* each track's step playing (-1 none) */
 extern volatile float trk_pos[NTRACK];   /* each track's place in its splice, 0 .. 1 (HOLD; the screen) */
 extern volatile uint8_t trk_sync;        /* the UI: every track from its start (SYNC ALL); the engine clears it */
-extern volatile uint8_t trk_nudge;       /* the UI: a track (1..4) a step on (NUDGE); the engine clears it */
+extern volatile uint8_t trk_nudge;
+extern volatile uint8_t trk_reset;       /* the UI: these tracks (bit t: track t + 1) from their first step; the
+                                          * engine clears it (MIDI's RESET) */       /* the UI: a track (1..4) a step on (NUDGE); the engine clears it */
 /* a track's sequence: its steps, length, advance, the steps' own values (track 0: G.seq ...) */
 volatile int8_t *trk_seq(uint32_t t);
 volatile uint8_t (*trk_lock(uint32_t t))[NLOCK];
@@ -206,6 +230,9 @@ int eng_loop_ev(uint32_t i, uint32_t *t, int32_t *note, uint32_t *on);   /* the 
 extern volatile int32_t arp_at;
 extern volatile int32_t keys_pitch;      /* the keys' pitch now (a key, the ARP; with OCT): what KEYS TO sends */          /* the ARP's place in its notes (the screen) */
 extern volatile uint8_t gene_cap;
+extern volatile float clk_ratio;         /* MIDI clock in: the followers' tempo over the BPM's (0: none, the BPM) */
+extern volatile uint8_t clk_trk;         /* the tracks that follow it (bit t: track t + 1) */
+extern volatile float clk_beats;         /* beats the followers went since the clock's Start (the app's lock to it) */
 extern volatile float trk_gain[NTRACK];  /* each track's gain over its LEVEL, 0 .. 1 (COPY's fade), smoothed in the engine */
 extern volatile uint32_t rec_cursor;     /* RECORD's, SPLICE's CURSOR: where sound on sound starts (samples into the
                                           * splice) */        /* genes at most at once (the UI lowers it while the CPU is above 95 %) */
@@ -217,5 +244,6 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12);
 void eng_panic(void);
 void eng_genes_off(void);
 uint32_t eng_loop_export(void *dst, uint32_t max);   /* the note loop, to keep: its bytes (0: none, or no room) */
+void eng_loop_empty(void);               /* the loop cleared now (phone mode: the main loop, the engine idle) */
 int eng_loop_import(const void *src, uint32_t n);
 void eng_loop_splice_gone(uint32_t d);   /* splice d deleted: the loop's notes on the splices after it move down */    /* (the boot) 0 = taken: the loop there, still (loop_run 0) */                /* (the main loop, with the engine quiet: a cleared reel) */

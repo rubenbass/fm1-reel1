@@ -1,0 +1,64 @@
+# phone mode, step 3b: the settings to a linked phone (SET). Two splices, a link, knobs turned on several pages and
+# the splice changed, the phone's PINGs going on; then a full backup. tools/test_phone.sh checks with
+# tools/phone_check.py that the SETs add up to the backup's settings, splices and cur.
+#   app/build/host/reel_host app/tests/phone_set.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 500
+tap REC
+usbplay tone 440
+tap REC
+wait 300
+tap REC
+usbplay stop
+wait 30
+expect splices 2
+sysex_log app/build/host/phone_set.log
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 300
+expect phone 1
+expect phone_sets >41
+expect phone_due 0
+# a splice's own values (HOME), the delay and reverb (FX), the global page (GLO), another splice
+turn K2 33 20
+turn K4 -12 20
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+tap FX
+turn K3 25 20
+turn K1 7 20
+sysex F0 7D 52 4C 51 02 00 00 00 00 F7
+tap GLO
+turn K1 5 20
+turn K3 -20 20
+sysex F0 7D 52 4C 51 03 00 00 00 00 F7
+tap HOME
+turn PRESET -1 20
+turn K1 -9 20
+wait 300
+sysex F0 7D 52 4C 51 04 00 00 00 00 F7
+expect phone 1
+expect phone_due 0
+sysex F0 7D 52 4C 01 F7
+wait 1500
+sysex F0 7D 52 4C 51 05 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 06 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 07 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 08 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 09 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 0A 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 0B 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 0C 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 0D 00 00 00 00 F7
+wait 1500
+sysex F0 7D 52 4C 51 0E 00 00 00 00 F7
+sysex_log off
+expect phone 1

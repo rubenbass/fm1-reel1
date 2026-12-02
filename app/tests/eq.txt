@@ -3,6 +3,8 @@
 #   app/build/host/reel_host app/tests/eq.txt app/build/host
 wait 600
 tap GLO
+turn SELECT -9
+turn SELECT 1
 turn K3 -100 3
 turn K3 40 3
 tap GLO

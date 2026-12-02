@@ -1,0 +1,51 @@
+# phone mode, step 3c: the events to a linked phone (EVENT). Two keys held and let go out of order (ENV: the keys
+# play), PLAY on and off, the note loop's REC (SEQ's LOOP page) twice. tools/test_phone.sh reads the log with
+# tools/phone_check.py events and checks the order they came in.
+#   app/build/host/reel_host app/tests/phone_ev.txt app/build/host
+wait 600
+usbplay tone 220
+tap REC
+wait 500
+tap REC
+usbplay stop
+wait 30
+expect splices 1
+tap ENV
+wait 30
+sysex_log app/build/host/phone_ev.log
+sysex F0 7D 52 4C 50  01 00 00 00 00  00 00 00 00 00  50 7F 64 03 00  44 58 02 00 00  F7
+wait 100
+expect phone 1
+key 11 down
+wait 50
+key 14 down
+wait 50
+key 11 up
+wait 50
+key 14 up
+wait 50
+sysex F0 7D 52 4C 51 01 00 00 00 00 F7
+tap PLAY
+wait 100
+tap PLAY
+wait 100
+sysex F0 7D 52 4C 51 02 00 00 00 00 F7
+tap SEQ
+turn PRESET -9 20
+turn PRESET 9 20
+turn PRESET -1 20
+wait 30
+expect page 23
+sysex F0 7D 52 4C 51 03 00 00 00 00 F7
+turn ALGO -9 20
+tap EDIT
+wait 300
+# (linked, the loop is the phone engine's: loop_st comes back in its STATE, not here)
+expect loop 0
+tap EDIT
+wait 100
+expect phone 1
+expect phone_evs >7
+sysex F0 7D 52 4C 5F F7
+wait 30
+sysex_log off

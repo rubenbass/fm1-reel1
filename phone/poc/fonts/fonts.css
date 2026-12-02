@@ -1,0 +1,6 @@
+/* The page's fonts, here (no Google Fonts: a visitor's address goes nowhere else). Latin, variable weights. Both under
+ * the SIL Open Font License 1.1 (OFL-Archivo.txt, OFL-JetBrainsMono.txt). phone/bundle.sh puts them into the page. */
+@font-face { font-family: 'Archivo'; font-style: normal; font-weight: 400 800; font-display: swap;
+  src: url(Archivo.woff2) format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 600; font-display: swap;
+  src: url(JetBrainsMono.woff2) format('woff2'); }

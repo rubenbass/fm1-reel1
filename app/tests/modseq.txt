@@ -39,7 +39,7 @@ expect seq_len 4
 tap LFO
 turn K1 -100 5
 turn K2 4
-turn K3 22 5
+turn K3 23 5
 wait 30
 expect lfo1_tgt 22
 turn K3 3
@@ -75,7 +75,7 @@ wait 30
 expect lfo1_tgt 26
 tap PLAY
 wait 60
-expect cur 3
+expect playing_cur 3
 tap PLAY
 # T1 LEN again (LFO 1 still +1): track 1 plays 8 steps, 5 .. 8 its stored splice (1), then step 1 again
 wait 300
@@ -86,7 +86,7 @@ expect t1len_now 8
 tap PLAY
 wait 1600
 expect step 5
-expect cur 1
+expect playing_cur 1
 wait 1150
 expect step 8
 wait 350

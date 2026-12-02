@@ -24,8 +24,7 @@ turn PRESET 2
 wait 30
 expect page 2
 tap GLO
-turn PRESET 9
-turn PRESET -1
+turn SELECT 9
 turn K3 1
 turn PRESET -9
 tap GLO
@@ -53,7 +52,9 @@ expect playing 1
 expect sounding 1
 expect sound 1
 shot playing.png
-# each splice its own settings (SELECT chooses the splice): splice 2 small genes, splice 1 as it was
+# each splice its own settings (SELECT scrolls whose the knobs show and edit; what plays stays): splice 2 small
+# genes, splice 1 as it was
+expect playing_cur 2
 turn K2 70
 wait 30
 expect size 70
@@ -61,9 +62,11 @@ turn SELECT -1
 wait 30
 expect cur 1
 expect size 0
+expect playing_cur 2
 turn SELECT 1
 wait 30
 expect size 70
+expect playing_cur 2
 # REEL: the keys are the splices from C4 (key 7) at their own pitch, the octave above them pitched up (glowing)
 expect keys_mid 1572864
 key 7 down
@@ -164,7 +167,9 @@ expect step 1
 expect cur 2
 wait 600
 expect step 2
-expect cur 1
+expect playing_cur 1
+# (the splice shown stays where it was: the steps never move it)
+expect cur 2
 tap PLAY
 wait 300
 expect step 0
@@ -264,7 +269,7 @@ wait 30
 expect page 2
 turn K1 1
 wait 30
-expect samples 60288
+expect samples 60416
 usbplay tone 660
 wait 100
 tap PLAY
@@ -276,7 +281,7 @@ wait 400
 tap REC
 wait 30
 expect recording 0
-expect samples 60288
+expect samples 60416
 expect splices 2
 tap PLAY
 usbplay stop
@@ -693,7 +698,7 @@ turn PRESET 1
 wait 30
 expect page 1
 expect splices 3
-expect samples 25600
+expect samples 25472
 turn SELECT -5
 turn SELECT 1
 wait 30
@@ -710,7 +715,7 @@ wait 3000
 tap EDIT
 wait 2500
 expect splices 2
-expect samples 12359
+expect samples 12231
 expect cur 2
 # a question unanswered for 5 s goes; another splice chosen: asked again
 tap EDIT
@@ -761,7 +766,7 @@ turn K2 4
 turn K3 2
 turn K4 50
 turn SELECT 1
-turn K3 3
+turn K3 4
 turn K4 -100 5
 turn ALGO 1
 tap EDIT
@@ -785,7 +790,7 @@ turn PRESET 2
 wait 30
 expect page 5
 turn K2 10
-turn K3 6
+turn K3 7
 turn K4 -100 5
 key 7 down
 wait 30
@@ -819,14 +824,14 @@ expect sos 60
 tap SEL
 wait 30
 expect page 1
-# MACRO: SELECT past the values: the functions (from the end: back 16, REVERB's FREEZE); the top key (23) takes it
+# MACRO: SELECT past the values: the functions (from the end: back 17, REVERB's FREEZE; MIDI's RESET the last); the top key (23) takes it
 tap SEL
 wait 30
 expect page 24
 expect fkey1 0
 turn SELECT 1
 turn SELECT 400 3
-turn SELECT -18
+turn SELECT -19
 wait 30
 shot macro_fn.png
 key 23 down
@@ -846,7 +851,7 @@ key 23 down
 key 23 up
 wait 30
 expect freeze 0
-# GLOBAL's ALGO: TAIL, the sound before a new note: 5 ms .. ringing out; PRESET: MIXER, the tracks' levels
+# GLOBAL's ALGO: TAIL, the sound before a new note: 5 ms .. ringing out; SELECT: its MIXER row, the tracks' levels
 tap GLO
 wait 30
 expect page 15
@@ -855,6 +860,6 @@ wait 30
 expect tail 100
 shot voice.png
 turn ALGO -100 3
-turn PRESET 1
+turn SELECT -9
 wait 30
-expect page 25
+expect page 15

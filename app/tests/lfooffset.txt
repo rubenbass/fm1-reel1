@@ -1,0 +1,50 @@
+# An LFO's OFFSET (SELECT's third on its page, K3): the wave moved, kept within -1 .. 1 ((w + o) / (1 + |o|)); FINE as a
+# modulation target (after PITCH among the targets); DELAY's other knobs' row shown below its graph.
+# LFO 1: SQUARE, slowest, SIZE +50: its first half +1 (25 s).
+#   app/build/host/reel_host app/tests/lfooffset.txt app/build/host
+wait 600
+tap LFO
+wait 30
+expect page 7
+turn K1 -100 5
+turn K2 4
+turn K3 4
+turn K4 50 5
+wait 100
+expect mod_size 50
+# OFFSET -100: +1 becomes 0 (the wave -1 .. 0): nothing moved now
+turn SELECT 2
+wait 30
+turn K3 -100 5
+wait 100
+expect lfo1_off -100
+expect mod_size 0
+shot lfo_offset.png
+# OFFSET +100: +1 stays +1 (the wave 0 .. 1)
+turn K3 100 5
+turn K3 100 5
+wait 100
+expect lfo1_off 100
+expect mod_size 50
+# OFFSET 0: as it was
+turn K3 -100 5
+wait 100
+expect lfo1_off 0
+expect mod_size 50
+# FINE as the target: one before SIZE (right after PITCH); +50 depth: +50 cents now
+turn SELECT -2
+wait 30
+turn K3 -1
+wait 100
+expect lfo1_tgt 90
+expect mod_fine 50
+expect mod_size 0
+# DELAY: its knobs on the time (bright), the tone's below the graph (dim)
+tap FX
+turn PRESET 1
+wait 30
+expect page 12
+shot delay_both.png
+turn SELECT 1
+wait 30
+shot delay_both_tone.png

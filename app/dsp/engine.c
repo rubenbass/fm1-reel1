@@ -43,7 +43,7 @@ volatile float lfo_out;
 volatile float lfo_phase[NLFO], menv_now[NMENV], env_now, mod_now[NTGT];
 volatile uint8_t env_stage, menv_stage[NMENV];
 
-#define NGENE 16u                        /* (a chord's tones each have their own) */
+#define NGENE 16u                        /* (a chord's tones share one note's) */
 #define GENE_MIN 220.0f                  /* the smallest gene: 220 samples of the reel */
 #define FADE_MAX 441.0f
 #define DLY_N 28000u                     /* the delay: 1.27 s at 22.05 kHz */
@@ -236,6 +236,7 @@ typedef struct {
 } gene_t;
 static gene_t gene[NGENE];
 static uint32_t newest;
+static float strum_d[4];                 /* (a chord's tones struck early: by how much, until their next) */
 static float spawn_t[4], spawn_period;   /* (a timer for each of a chord's tones: the higher ones more often) */
 
 static float overlap_of(float m)         /* MORPH: 0.25 (gaps) .. 1 (seamless at 30) .. 4 */
@@ -249,9 +250,17 @@ void eng_genes_off(void)
     for (i = 0; i < NGENE; i++)
         gene[i].on = 0;
     spawn_t[0] = spawn_t[1] = spawn_t[2] = spawn_t[3] = 0.0f;
+    strum_d[0] = strum_d[1] = strum_d[2] = strum_d[3] = 0.0f;
 }
 
 volatile uint8_t gene_cap = NGENE;
+volatile float clk_ratio;                /* (MIDI clock in: the app sets it, 0 none) */
+volatile uint8_t clk_trk;
+volatile float clk_beats;
+static inline float clk_k(uint32_t t)    /* track t's tempo over the BPM's: the clock's when it follows, else 1 */
+{
+    return clk_ratio > 0.0f && (clk_trk >> t & 1u) ? clk_ratio : 1.0f;
+}
 volatile float trk_gain[NTRACK] = {1.0f, 1.0f, 1.0f, 1.0f};
 static float trk_gs[NTRACK] = {1.0f, 1.0f, 1.0f, 1.0f};   /* (each track's gain, smoothed: no clicks) */
 static uint32_t genes_peak;
@@ -634,6 +643,14 @@ void eng_loop_splice_gone(uint32_t d)   /* (the main loop, the sound faded) spli
             lev[i].sp = d ? (uint8_t)(d - 1u) : 0u;
 }
 
+void eng_loop_empty(void)                /* the loop cleared (LC_CLEAR's; phone mode: the main loop, the engine idle) */
+{
+    lev_n = lev_ix = lp_pos = lp_len = 0;
+    lp_gate = lp_wait = lp_pitch_on = lp_tr_on = 0;
+    lp_cyc = lp_cyc_n = 0;
+    loop_st = LS_EMPTY;
+}
+
 int eng_loop_import(const void *src, uint32_t bytes)
 {
     const uint32_t *w = (const uint32_t *)src;
@@ -675,7 +692,8 @@ static void mod_block(uint32_t n, float *m)
         float hz, v, p;
         if (o->sync) {                   /* a length at the BPM */
             uint32_t s = (uint32_t)o->rate * NSYNC / 101u;
-            hz = (float)(G.bpm < 40u ? 40u : G.bpm) * (1.0f / 60.0f) / SYNC_BEATS[s < NSYNC ? s : NSYNC - 1u];
+            hz = (float)(G.bpm < 40u ? 40u : G.bpm) * (1.0f / 60.0f) / SYNC_BEATS[s < NSYNC ? s : NSYNC - 1u] *
+                 clk_k(0);               /* (track 1 following a MIDI clock: at its tempo) */
         } else {
             hz = 0.02f * fm_exp2f((float)o->rate * 0.1f);
         }
@@ -695,6 +713,10 @@ static void mod_block(uint32_t n, float *m)
         case LFO_SQUARE: v = p < 0.5f ? 1.0f : -1.0f; break;
         case LFO_SH: v = lfo_sh[i]; break;
         default: v = fm_sinf(FM_TWO_PI * p); break;
+        }
+        if (G.lfo_off[i]) {              /* OFFSET: the wave moved up or down, kept within -1 .. 1 */
+            float of = (float)G.lfo_off[i] * 0.01f;
+            v = (v + of) / (1.0f + fm_fabsf(of));
         }
         if (i == 0u)
             lfo_out = v;
@@ -862,7 +884,7 @@ static void eq_block(const float *m)     /* (once a block) a band moved (or EQ L
  * the same 16, their sound summed before the effects */
 volatile int32_t trk_step[NTRACK] = {-1, -1, -1, -1};
 volatile float trk_pos[NTRACK];
-volatile uint8_t trk_sync, trk_nudge;
+volatile uint8_t trk_sync, trk_nudge, trk_reset;
 volatile int8_t *trk_seq(uint32_t t) { return t ? G.trk[(t - 1u) % (NTRACK - 1u)].seq : G.seq; }
 volatile uint8_t (*trk_lock(uint32_t t))[NLOCK] { return t ? G.trk[(t - 1u) % (NTRACK - 1u)].lock : G.lock; }
 volatile uint8_t *trk_len(uint32_t t) { return t ? &G.trk[(t - 1u) % (NTRACK - 1u)].len : &G.seq_len; }
@@ -968,7 +990,7 @@ static void vx_frame(uint32_t t, int run, const float *m, float inc_g, int first
     uint8_t gate = 0, trig = 0;
     if (run && h->mode == TM_SEQ) {      /* its sequence: the clock off by its drift */
         uint32_t len = len_mod(t, *trk_len(t) < 1u ? 1u : *trk_len(t) > NSTEP ? NSTEP : *trk_len(t));
-        v->step_left -= 1.0f + (float)h->drift * 1e-4f;
+        v->step_left -= (1.0f + (float)h->drift * 1e-4f) * clk_k(t);   /* (following a MIDI clock: its tempo) */
         if (v->step_left <= 0.0f || v->step < 0) {
             int32_t s = v->step + 1, sp;
             float before = v->step_left > 0.0f ? v->step_left : 0.0f;
@@ -1070,7 +1092,10 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     float a_inc, d_coef, r_coef, sus, vr[4] = {1.0f, 1.0f, 1.0f, 1.0f}, vg = 1.0f;
     int speed;
     uint32_t nv = 1, v, k;
+    const float k0 = clk_k(0);           /* track 1's tempo over the BPM's (a MIDI clock it follows) */
     int32_t lk_pitch = 0;                /* a sequence step's own pitch (semitones) */
+    if (clk_ratio > 0.0f)                /* (the followers' beats: the app keeps them on the clock's) */
+        clk_beats += (float)n * clk_ratio / beat_frames();
     const int arp_run = G.arp_on && !arp_recording && (held || latched);   /* the arpeggiator: keys held, or the
                                                                               * reel playing (not while its notes
                                                                               * are recorded) */
@@ -1133,6 +1158,21 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         }
         trk_sync = 0;
     }
+    if (trk_reset) {                     /* RESET (MIDI's: the clock's Start): these tracks from their first step */
+        uint32_t t;
+        if (trk_reset & 1u) {
+            pend_retrig = 1;
+            seq_step = -1;
+            step_left = 0.0f;
+        }
+        for (t = 1; t < NTRACK; t++)
+            if (trk_reset >> t & 1u) {
+                vx[t].step = -1;
+                vx[t].step_left = 0.0f;
+                vx[t].has = 0;
+            }
+        trk_reset = 0;
+    }
     if (trk_nudge) {                     /* NUDGE: a track a step on, its clock as it is */
         uint32_t t = trk_nudge - 1u, len = *trk_len(t % NTRACK);
         len = len < 1u ? 1u : len > NSTEP ? NSTEP : len;
@@ -1151,10 +1191,7 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 
     /* the note loop: REC (empty: record; recording: the end, then round; round: dub on and off), CLEAR */
     if (loop_cmd == LC_CLEAR) {
-        lev_n = lev_ix = lp_pos = lp_len = 0;
-        lp_gate = lp_wait = lp_pitch_on = lp_tr_on = 0;
-        lp_cyc = lp_cyc_n = 0;
-        loop_st = LS_EMPTY;
+        eng_loop_empty();
     } else if (loop_cmd == LC_REC) {
         const int sync = G.loop_sync && latched && G.seq_on;   /* (SYNC with the sequence running: at its starts) */
         switch (loop_st) {
@@ -1203,7 +1240,7 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             gp = to;
         semis = gp;
     }
-    semis += m[TGT_PITCH] * 12.0f;
+    semis += m[TGT_PITCH] * 12.0f + m[TGT_FINE];   /* (FINE: a full depth's a semitone, +-100 cents) */
     lvl *= clampf(1.0f + m[TGT_LEVEL], 0.0f, 2.0f);
     pan = clampf(m[TGT_PAN] + (float)G.th[0].pan * 0.01f, -1.0f, 1.0f);   /* (and track 1's PAN) */
     g_spd_unit = fm_exp2f(m[TGT_SPEED]);
@@ -1230,7 +1267,7 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         retrig = pend_retrig;
         pend_retrig = 0;
         if (arp_run) {
-            arp_left -= 1.0f;
+            arp_left -= k0;
             if (arp_left <= 0.0f) {
                 arp_left += DIV_BEATS[G.arp_div < NDIV ? G.arp_div : DIV_16] * beat_frames();
                 arp_tick();
@@ -1342,7 +1379,8 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
         }
         if (latched && G.seq_on) {
-            step_left -= 1.0f + (float)G.th[0].drift * 1e-4f;   /* (its drift: the clock off) */
+            step_left -= (1.0f + (float)G.th[0].drift * 1e-4f) * k0;   /* (its drift: the clock off; a MIDI clock's
+                                                                        * tempo when it follows one) */
             if (step_left <= 0.0f || seq_step < 0)
                 seq_next(grain_on(0) ? g_spd_unit : inc_unit);   /* (GRAIN: the pitch not in its time) */
         }
@@ -1424,6 +1462,12 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 vr[0] = 1.0f;
             }
             vg = nv > 1u ? 1.0f / fm_sqrtf((float)nv) : 1.0f;
+            if (nv > 1u) {               /* the chord at one note's cost: its tones share the note's genes (each one
+                                          * nv times less often), so as many play at once as for one note; the
+                                          * level as each tone's own overlap asks */
+                float ot = ov / (float)nv;
+                og = 1.41421356f / fm_sqrtf(ot > 1.0f ? ot : 1.0f);
+            }
             inc_cur = (float)(speed < 0 ? -speed : speed) * (1.0f / 50.0f) * pm * rf;
             gl = gene_len(L, (uint32_t)size);
             fade = fm_minf(gl * 0.25f, FADE_MAX);
@@ -1480,11 +1524,23 @@ void eng_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         /* the genes */
         if (env_st != ENV_IDLE && spawn_period > 0.0f) {
             for (v = 0; v < nv; v++) {
-                float per = g1_on ? spawn_period : spawn_period / vr[v];   /* (GRAIN: each tone as often) */
+                float per = (g1_on ? spawn_period : spawn_period / vr[v]) * (float)nv;   /* (GRAIN: each tone as
+                                                * often; a chord: each nv times less often, one note's genes) */
+                float slot = (float)v * per / (float)nv;   /* (each tone's turn within the chord's period) */
+                if (v && spawn_t[v] > 1e8f) {   /* a chord struck: its tones one after another, at most 10 ms apart
+                                                 * (a strum too short to hear as one), so they never start all at
+                                                 * once: no peak on the CPU at each step (2026-12-02) */
+                    strum_d[v] = fm_minf(slot, 0.010f * E_FS);
+                    spawn_t[v] = per - strum_d[v];
+                }
                 if (spawn_t[v] >= per) {
                     spawn_t[v] -= per;
-                    if (spawn_t[v] > per)
-                        spawn_t[v] = 0.0f;
+                    if (spawn_t[v] > per)    /* (the first: the root now; then each tone its turn, not together) */
+                        spawn_t[v] = -slot;
+                    else if (strum_d[v] > 0.0f) {   /* (a tone struck early: its next at its own turn, not sooner) */
+                        spawn_t[v] = strum_d[v] - slot;
+                        strum_d[v] = 0.0f;
+                    }
                     if (g1_on) {
                         float len = g1_gt * (float)(speed < 0 ? -speed : speed) * (1.0f / 50.0f) * pm * vr[v] * rf;
                         k = gene_spawn_at(s0, L, rf, speed, len, speed < 0 ? g1_scan - len : g1_scan, ov, pan, vr[v], 0u);

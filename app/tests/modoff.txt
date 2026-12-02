@@ -1,5 +1,6 @@
-# Each LFO / MOD ENV on or off (its page's ALGO: ON/OFF, EDIT; settings kept), and GLO's MOD page: DEPTH (every route
-# x 0 .. 200 %), ALGO all modulation on / off. LFO 1: SQUARE, slowest, SIZE +50: its first half +1 for 25 s
+# Each LFO / MOD ENV on or off (its page's ALGO: ON/OFF, EDIT; settings kept), and GLO's MOD page: SELECT a route,
+# K1 its DEPTH, K2 its LFO's OFFSET, K3 its source on/off, K4 every route's depth x 0 .. 200 %, ALGO ALL MOD.
+# LFO 1: SQUARE, slowest, SIZE +50: its first half +1 for 25 s
 #   app/build/host/reel_host app/tests/modoff.txt app/build/host
 wait 600
 tap LFO
@@ -7,7 +8,7 @@ wait 30
 expect page 7
 turn K1 -100 5
 turn K2 4
-turn K3 3
+turn K3 4
 turn K4 50 5
 wait 100
 expect mod_size 50
@@ -20,24 +21,47 @@ tap EDIT
 wait 100
 expect mod_size 50
 tap GLO
-turn PRESET 9
+turn PRESET 1
 wait 30
 expect page 30
-turn K1 -100 5
+# K4: every route's depth x 0 .. 200 %
+turn K4 -100 5
 wait 100
 expect mod_size 0
-turn K1 100 5
+turn K4 100 5
 wait 100
 expect mod_size 50
-turn K1 100 5
+turn K4 100 5
 wait 100
 expect mod_size 100
 shot mod.png
+# ALGO: ALL MOD (its only function: turned, it does it)
 turn ALGO 1
 wait 100
 expect mod_size 0
 shot mod_off.png
 wait 500
 turn ALGO 1
+wait 100
+expect mod_size 100
+# SELECT the route (L1 SIZE, the only one): K3 its source off and on (as its own page's ON/OFF), shown dim, OFF;
+# K1 its depth, K2 its LFO's OFFSET
+turn SELECT 1
+turn K3 -1
+wait 100
+expect mod_size 0
+shot mod_src_off.png
+turn K3 1
+wait 100
+expect mod_size 100
+turn K1 -50
+wait 100
+expect mod_size 0
+turn K1 50
+turn K2 -100 5
+wait 100
+expect lfo1_off -100
+expect mod_size 0
+turn K2 100 5
 wait 100
 expect mod_size 100

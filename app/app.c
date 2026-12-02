@@ -31,6 +31,7 @@
  *         LOOP     SEND SYNC                      | REC LOOP, LOOP, CLEAR LOOP
  * The keys: on HOME's pages the splices (KEYS: or the pitch); on SEQUENCE the step's splice; elsewhere the pitch. */
 #include "fastmath.h"
+#include "phstate.h"
 #include <stddef.h>
 
 #define WAVE_W 232u                      /* the reel on the screen: columns */
@@ -52,17 +53,17 @@ typedef struct {
 /* ---------------------------------------------------------------- pages --- */
 enum { PG_REEL, PG_SPLICE, PG_REC, PG_ENV, PG_STEPENV, PG_MENV1, PG_MENV2, PG_LFO1, PG_LFO2, PG_LFO3, PG_LFO4,
        PG_REVERB, PG_DELAY, PG_TONE, PG_EQ, PG_GLO, PG_VOICE, PG_ARP, PG_CHORD, PG_SCALE, PG_TRACKS, PG_SEQ, PG_STEP, PG_LOOP,
-       PG_MACRO, PG_MIXER, PG_EQB, PG_MACRO2, PG_PITCH, PG_TUNE, PG_MOD, PG_COPY, NPAGE };   /* (TONE, VOICE, EQB: no page of their own any more: DELAY's
+       PG_MACRO, PG_MIXER, PG_EQB, PG_MACRO2, PG_PITCH, PG_TUNE, PG_MOD, PG_COPY, PG_MIDI, NPAGE };   /* (TONE, VOICE, EQB: no page of their own any more: DELAY's
                                                     * second knobs, GLOBAL's ALGO, the EQ's third; kept for MACRO) */
 enum { F_NUM, F_PCT, F_SPEED, F_SEMI, F_CENT, F_ENUM, F_TIME, F_HZ, F_ONOFF, F_STEP, F_SPLICE, F_SKEW, F_DTIME, F_TONE,
-       F_POS, F_LRATE, F_TAIL, F_DRIFT, F_DB, F_GRAIN, F_MODAMT, F_TGT };
+       F_POS, F_LRATE, F_TAIL, F_DRIFT, F_DB, F_GRAIN, F_MODAMT, F_TGT, F_ENUMO };   /* (ENUMO: names[v - lo]) */
 enum { W_G, W_SP, W_UI };                /* where a value lives: the globals, the current splice, the screen's own */
-enum { SEL_NONE, SEL_SPLICE, SEL_STEP, SEL_ROUTE, SEL_BROWSE, SEL_TRACK };   /* what SELECT moves through on a page (the
+enum { SEL_NONE, SEL_SPLICE, SEL_STEP, SEL_ROUTE, SEL_BROWSE, SEL_TRACK, SEL_MODSRC };   /* what SELECT moves through on a page (the
                                                                  * route: K3, K4's; BROWSE: every value, MACRO's) */
 /* the functions ALGO shows and EDIT does */
 enum { FN_NONE, FN_KEYS, FN_CUT, FN_JOIN, FN_DELETE, FN_REVERT, FN_CLEARREEL, FN_ENVRESET, FN_HOLD, FN_FREEZE,
        FN_FRZONLY, FN_ARP, FN_ARPREC, FN_ARPCLR, FN_SEQ, FN_STEPCLR, FN_LOOPREC, FN_LOOPRUN, FN_LOOPCLR, FN_LSYNC,
-       FN_LRETRIG, FN_MCLEAR, FN_TRKON, FN_SYNC, FN_NUDGE, FN_TRKCLR, FN_EQFLAT, FN_MREVERT, FN_K3, FN_MODON, FN_MODALL, FN_COPY, NFN };
+       FN_LRETRIG, FN_MCLEAR, FN_TRKON, FN_SYNC, FN_NUDGE, FN_TRKCLR, FN_EQFLAT, FN_MREVERT, FN_K3, FN_MODON, FN_MODALL, FN_COPY, FN_MODSRC, FN_MRESET, NFN };
 #define NPFN 4u                          /* functions a page has at most */
 
 typedef struct {
@@ -90,7 +91,7 @@ enum { SEC_HOME, SEC_ENV, SEC_LFO, SEC_FX, SEC_GLO, SEC_ARP, SEC_SEQ, SEC_MACRO,
 static const section_t SECTIONS[NSEC] = {
     {B_HOME, 3, {PG_REEL, PG_SPLICE, PG_REC}}, {B_ENV, 4, {PG_ENV, PG_STEPENV, PG_MENV1, PG_MENV2}},
     {B_LFO, 4, {PG_LFO1, PG_LFO2, PG_LFO3, PG_LFO4}}, {B_FX, 3, {PG_REVERB, PG_DELAY, PG_EQ}},
-    {B_GLO, 4, {PG_GLO, PG_MIXER, PG_PITCH, PG_MOD}}, {B_ARP, 3, {PG_ARP, PG_CHORD, PG_SCALE}},
+    {B_GLO, 3, {PG_GLO, PG_MOD, PG_MIDI}}, {B_ARP, 3, {PG_ARP, PG_CHORD, PG_SCALE}},
     {B_SEQ, 5, {PG_TRACKS, PG_SEQ, PG_STEP, PG_LOOP, PG_COPY}}, {B_SEL, 2, {PG_MACRO, PG_MACRO2}}};
 
 static const char *const SHAPE[NLFO_SHAPE] = {"SINE", "TRI", "SAW", "RAMP", "SQUARE", "S&H"};
@@ -124,6 +125,14 @@ static const char *const CPWHAT[8] = {"-", "STEPS", "LOCKS", "STEPS+LOCKS", "SET
 static const char *const CPWHAT_K[8] = {"-", "STEPS", "LOCKS", "ST+LK", "SET", "ST+SET", "LK+SET", "ALL"};   /* (on its
                                                                                        * knob: short; by the arrow: in full) */
 static const char *const PALL[NPALL] = {"TRACKS", "ALL TAPE", "ALL GRAIN"};
+/* MIDI: a clock's tempo x (-2 .. 2), the tracks that follow it (0: all), on as 0, the channels, what goes out */
+static const char *const MDIV[5] = {"1/4", "1/2", "1X", "2X", "4X"};
+static const char *const MTRK[15] = {"ALL", "1", "2", "1 2", "3", "1 3", "2 3", "1 2 3", "4", "1 4", "2 4", "1 2 4",
+                                     "3 4", "1 3 4", "2 3 4"};
+static const char *const ONINV[2] = {"ON", "OFF"};
+static const char *const MCH[17] = {"ALL", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
+                                    "15", "16"};
+static const char *const NOWHAT[NNO] = {"BOTH", "KEYS", "SEQ"};
 
 #define GP(f) W_G, (uint16_t)offsetof(glob_t, f)
 #define SP(f) W_SP, (uint16_t)offsetof(sp_par_t, f)
@@ -159,7 +168,10 @@ static const char *const PALL[NPALL] = {"TRACKS", "ALL TAPE", "ALL GRAIN"};
 #define UI_CPFROM 25u                    /* (W_UI: COPY's FROM, TO, WHAT: the screen's own) */
 #define UI_CPTO 26u
 #define UI_CPWHAT 27u
-#define UI_CPMODE 28u                    /* (W_UI: RECORD's, SPLICE's CURSOR: rec_cursor) */                    /* (W_UI: the track's PITCH, TAPE or GRAIN) */                   /* (W_UI: the note loop playing, LOOP's K4) */
+#define UI_CPMODE 28u
+#define UI_MDEP 29u                      /* (W_UI: MOD's route chosen: its DEPTH; its LFO's OFFSET; its source on/off) */
+#define UI_MOFF 30u
+#define UI_MON 31u                    /* (W_UI: RECORD's, SPLICE's CURSOR: rec_cursor) */                    /* (W_UI: the track's PITCH, TAPE or GRAIN) */                   /* (W_UI: the note loop playing, LOOP's K4) */
 static const page_t PAGES[NPAGE] = {
     {"REEL", SEC_HOME, SEL_SPLICE,
      {{"SPEED", SP(speed), -100, 100, F_SPEED, 0}, {"SIZE", SP(size), 0, 100, F_NUM, 0},
@@ -203,7 +215,7 @@ static const page_t PAGES[NPAGE] = {
      {{"63", GP(eq[0]), -EQ_MAX, EQ_MAX, F_DB, 0, 4}, {"125", GP(eq[1]), -EQ_MAX, EQ_MAX, F_DB, 0, 4},
       {"250", GP(eq[2]), -EQ_MAX, EQ_MAX, F_DB, 0, 4}, {"500", GP(eq[3]), -EQ_MAX, EQ_MAX, F_DB, 0, 4}},
      {FN_EQFLAT, FN_NONE, FN_NONE}},
-    {"GLOBAL", SEC_GLO, SEL_NONE,
+    {"GLOBAL", SEC_GLO, SEL_ROUTE,       /* (MIXER, GLOBAL, PITCH in one: SELECT's rows; its own the second) */
      {{"PITCH", GP(pitch), -24, 24, F_SEMI, 0}, {"FINE", GP(fine), -100, 100, F_CENT, 0},
       {"LEVEL", GP(level), 0, 100, F_PCT, 0}, {"MON", GP(mon), 0, 100, F_PCT, 0}},
      {FN_NONE, FN_NONE, FN_NONE}},
@@ -258,14 +270,34 @@ static const page_t PAGES[NPAGE] = {
     {"TRACKS", SEC_SEQ, SEL_TRACK,       /* (TRACKS' K3 when ALGO's K3 says TUNE; kept for MACRO) */
      {{"TUNE", W_UI, UI_TTUNE, -24, 24, F_SEMI, 0, 0, 1}, NONE, NONE, NONE},
      {FN_NONE, FN_NONE, FN_NONE}},
-    {"MOD", SEC_GLO, SEL_NONE,           /* every modulation: its depth scaled, or off (each LFO's, MOD ENV's own: their pages) */
-     {{"DEPTH", GP(mod_amt), -100, 100, F_MODAMT, 0}, NONE, NONE, NONE},
+    {"MOD", SEC_GLO, SEL_MODSRC,         /* every modulation: SELECT a route; its DEPTH, its LFO's OFFSET, its source on or
+                                          * off (as its own page's); every route's depth scaled; ALGO: all off */
+     {{"DEPTH", W_UI, UI_MDEP, -100, 100, F_SEMI, 0}, {"OFFSET", W_UI, UI_MOFF, -100, 100, F_SEMI, 0},
+      {"ON/OFF", W_UI, UI_MON, 0, 1, F_ONOFF, 0}, {"ALL", GP(mod_amt), -100, 100, F_MODAMT, 0}},
      {FN_MODALL, FN_NONE, FN_NONE}},
     {"COPY", SEC_SEQ, SEL_NONE,          /* a track's steps, their own values, its settings onto another (or all others) */
      {{"FROM", W_UI, UI_CPFROM, 0, 3, F_ENUM, CPTRK}, {"TO", W_UI, UI_CPTO, 0, 4, F_ENUM, CPTRK},
       {"WHAT", W_UI, UI_CPWHAT, 1, 7, F_ENUM, CPWHAT_K}, {"MODE", W_UI, UI_CPMODE, 0, 1, F_ENUM, CPMODE}},
      {FN_COPY, FN_NONE, FN_NONE}},
+    {"MIDI", SEC_GLO, SEL_ROUTE,         /* where MIDI comes from and goes: SELECT's five parts (MIDI_K), RESET */
+     {{"USB", GP(mi_usb), 0, 1, F_ONOFF, 0}, {"TRS", GP(mi_trs), 0, 1, F_ONOFF, 0},
+      {"DIV", GP(mi_div), -2, 2, F_ENUMO, MDIV}, NONE},
+     {FN_MRESET, FN_NONE, FN_NONE}},
 };
+#define NMIDI 5u                         /* MIDI's parts: CLOCK IN, FOLLOW, CLOCK OUT, NOTES IN, NOTES OUT */
+static const prm_t MIDI_K[NMIDI][4] = {
+    {{"USB", GP(mi_usb), 0, 1, F_ONOFF, 0}, {"TRS", GP(mi_trs), 0, 1, F_ONOFF, 0},
+     {"DIV", GP(mi_div), -2, 2, F_ENUMO, MDIV}, NONE},
+    {{"TRACKS", GP(mi_trk), 0, 14, F_ENUM, MTRK}, {"START", GP(mi_noss), 0, 1, F_ENUM, ONINV},
+     {"RESET", GP(mi_norst), 0, 1, F_ENUM, ONINV}, NONE},
+    {{"USB", GP(mo_usb), 0, 1, F_ONOFF, 0}, {"DIV", GP(mo_div), -2, 2, F_ENUMO, MDIV},
+     {"START", GP(mo_noss), 0, 1, F_ENUM, ONINV}, NONE},
+    {{"USB", GP(ni_usb), 0, 1, F_ONOFF, 0}, {"TRS", GP(ni_trs), 0, 1, F_ONOFF, 0},
+     {"CHANNEL", GP(ni_ch), 0, 16, F_ENUM, MCH}, NONE},
+    {{"USB", GP(no_usb), 0, 1, F_ONOFF, 0}, {"CHANNEL", GP(no_ch), 0, 15, F_ENUM, MCH + 1},
+     {"SEND", GP(no_what), 0, NNO - 1, F_ENUM, NOWHAT}, NONE}};
+static const char *const MPART[NMIDI][2] = {{"CLOCK", "IN"}, {"FOLLOW", ""}, {"CLOCK", "OUT"}, {"NOTES", "IN"},
+                                            {"NOTES", "OUT"}};
 #define PAGES_SEC(pg) (PAGES[pg].sec)
 static uint32_t sec_pos(uint32_t pg)     /* a page's place in its section (PRESET) */
 {
@@ -290,6 +322,9 @@ static struct {
     char msg[2][24];
     uint32_t msg_until;
     uint32_t keys, btn;
+    int32_t shown;                       /* the splice shown on HOME's pages and ENVELOPE: whose settings the knobs show and
+                                          * edit. SELECT moves it, a splice chosen to play (a key, the phone, a new one,
+                                          * CUT, JOIN, DELETE) sets it; the sequence and the loop never move it */
     uint32_t save_t;                     /* SAVE went down (0: not held, or its hold already acted) */
     uint32_t saving;                     /* the reel to save (or load) once the sound has faded out: since (ms) */
     uint8_t save_job;                    /* (1: the reel saved) */
@@ -316,8 +351,11 @@ static struct {
     int32_t key_oct;                     /* REEL: the octave of the splice's key played last */
     uint32_t scrub_t;                    /* the last turn (ms): heard 300 ms after it */
     uint32_t enc_t;                      /* the turn before (ms): fast turns go further */
+    uint32_t mix_t;                      /* GLOBAL's MIXER row: a track's level last turned (ms): the faders large meanwhile */
     uint8_t keys_pitch;                  /* HOME's pages: the keys play the splice's pitch (KEYS), not the splices */
     uint8_t k3_tune;                     /* TRACKS' K3: TUNE (semitones), else PITCH (TAPE / GRAIN) */
+    uint8_t msrc, mr;                    /* GLO's MOD: the route SELECT chose: its source (0 .. 3 LFO 1 .. 4, 4 .. 5 MOD ENV
+                                          * 1 .. 2), its route (0, 1) */
     uint8_t cp_from, cp_to, cp_what;     /* COPY: from track (0..3), to track (0..3; 4 every other), CP_* */
     uint8_t cp_fade, cp_done;            /* COPY's MODE: FADE 3S; (a fade's copy made) */
     uint32_t cp_t;                       /* a fading copy: since (ms), 0 none */
@@ -327,7 +365,8 @@ static struct {
     uint32_t peaks_to;
     uint32_t meter_in, meter_out, frame_in, frame_out;
     uint8_t set_dirty, redraw;
-    uint32_t cpu_until, cpu_v;           /* the CPU at 75 % or more: shown (red, at the bottom) until; its highest */
+    uint32_t cpu_until, cpu_v, cpu_w;    /* the CPU at 90 % or more: shown (red, at the bottom) until; its highest in
+                                          * the window since cpu_w (2 s each) */
     uint32_t lit_keys, mid_keys;         /* the keys' LEDs, as last set */
 } ui = {.key = -1, .cp_to = 1, .cp_what = CP_STEPS | CP_LOCKS};
 
@@ -336,13 +375,14 @@ static uint32_t prm_page(const prm_t *p)   /* the page a value is on (they all l
     uint32_t pg = (uint32_t)(((const char *)p - (const char *)PAGES) / (long)sizeof(page_t));
     return pg < NPAGE ? pg : 0u;
 }
+static uint32_t shown_sp(void);
 static volatile uint8_t *prm_ptr(const prm_t *p)
 {
     uint32_t off = p->off;
     if (p->rt)                           /* routed: the page's route (or a MACRO knob's) */
         off += (ui.rt_force >= 0 ? (uint32_t)ui.rt_force : ui.route[prm_page(p)] & 1u) * p->rt;
-    if (p->where == W_SP)
-        return (volatile uint8_t *)&splice[cur < nsplice ? cur : 0u].p + off;
+    if (p->where == W_SP)                /* (the splice shown: SELECT's, else the playing) */
+        return (volatile uint8_t *)&splice[shown_sp()].p + off;
     if (p->where == W_UI) {
         uint32_t t = (p->tk && ui.tk_force >= 0 ? (uint32_t)ui.tk_force : ui.track) % NTRACK;
         switch (p->off) {
@@ -358,6 +398,11 @@ static volatile uint8_t *prm_ptr(const prm_t *p)
         case UI_TPAN: return (volatile uint8_t *)&G.th[t].pan;
         case UI_TLEN: return trk_len(t);
         case UI_TADV: return trk_adv(t);
+        case UI_MDEP:                    /* (MOD: the route chosen's depth) */
+            if (ui.msrc < NLFO)
+                return (volatile uint8_t *)&G.lfo[ui.msrc].dep[ui.mr & 1u];
+            return (volatile uint8_t *)&G.menv[(ui.msrc - NLFO) % NMENV].dep[ui.mr & 1u];
+        case UI_MOFF: return ui.msrc < NLFO ? (volatile uint8_t *)&G.lfo_off[ui.msrc] : &ui.dummy;
         default: return &ui.dummy;
         }
     }
@@ -365,6 +410,8 @@ static volatile uint8_t *prm_ptr(const prm_t *p)
 }
 static int32_t prm_get(const prm_t *p)
 {
+    if (p->where == W_UI && p->off == UI_MON)   /* (MOD: the route chosen's source on) */
+        return !(G.mod_off >> ui.msrc & 1u);
     if (p->where == W_UI && p->off == UI_LOOPRUN)
         return loop_run;
     if (p->where == W_UI && (p->off == UI_EQLO || p->off == UI_EQHI)) {   /* (four bands: their mean) */
@@ -381,6 +428,10 @@ static int32_t prm_get(const prm_t *p)
 }
 static void prm_set(const prm_t *p, int32_t v)
 {
+    if (p->where == W_UI && p->off == UI_MON) {
+        G.mod_off = (uint8_t)(v > 0 ? G.mod_off & ~(1u << ui.msrc) : G.mod_off | 1u << ui.msrc);
+        return;
+    }
     if (p->where == W_UI && p->off == UI_LOOPRUN) {
         loop_run = (uint8_t)(v > 0);
         return;
@@ -498,18 +549,24 @@ static void tgt_text(uint32_t v, char *b)   /* a modulation target's name: "PITC
         n[0] = 'T', n[1] = (char)('1' + v - TGT_LEN1), n[2] = 0;
         text_cat(b, n);
         text_cat(b, " LEN");
-    } else if (v < NTGT) {
+    } else if (v == TGT_FINE) {
+        text_cat(b, "FINE");
+    } else if (v < TGT_FINE) {
         n[0] = 'T', n[1] = (char)('1' + (v - TGT_STEP) / NSTEP), n[2] = 'S', n[3] = 0;
         text_cat(b, n);
         int_text((int32_t)((v - TGT_STEP) % NSTEP) + 1, n);
         text_cat(b, n);
     }
 }
+/* the targets as TARGET offers them: FINE right after PITCH (it is numbered after the steps, so the routes saved
+ * before it keep theirs) */
+static uint32_t tgt_pos(uint32_t v) { return v <= TGT_PITCH ? v : v == TGT_FINE ? TGT_PITCH + 1u : v + 1u; }
+static uint32_t tgt_at(uint32_t q) { return q <= TGT_PITCH ? q : q == TGT_PITCH + 1u ? TGT_FINE : q - 1u; }
 static int tgt_ok(uint32_t v)            /* a target to offer: every one but the steps a track does not play (past its
                                           * LENGTH; a HOLD track: but its first; track 1 held: none) */
 {
     uint32_t t, st;
-    if (v < TGT_STEP)
+    if (v < TGT_STEP || v == TGT_FINE)
         return 1;
     if (v >= NTGT)
         return 0;
@@ -519,10 +576,21 @@ static int tgt_ok(uint32_t v)            /* a target to offer: every one but the
     return t && st == 0u;
 }
 static void val_text(const prm_t *p, int32_t v, char *b);
+static uint32_t shown_sp(void)           /* the splice whose settings are shown and edited (none yet, or gone: cur's) */
+{
+    if (ui.shown < 0 || (uint32_t)ui.shown >= nsplice)
+        ui.shown = (int32_t)(cur < nsplice ? cur : 0u);
+    return (uint32_t)ui.shown;
+}
+static void shown_touch(uint32_t now)    /* (SELECT, a knob there: the splice shown, as it is) */
+{
+    (void)now;
+    (void)shown_sp();
+}
 static void prm_text(const prm_t *p, char *b)
 {
     if (p->fmt == F_POS) {               /* SPLICE's START or END */
-        uint32_t c = cur < nsplice ? cur : 0u, s0 = splice[c].start,
+        uint32_t c = shown_sp(), s0 = splice[c].start,
                  s1 = c + 1u < nsplice ? splice[c + 1u].start : reel_len;
         pos_text(p->off == UI_START ? s0 : p->off == UI_CURSOR ? s0 + (rec_cursor < s1 - s0 ? rec_cursor : 0u) : s1,
                  splice[c].rate, b);
@@ -552,6 +620,7 @@ static void val_text(const prm_t *p, int32_t v, char *b)   /* a value as its pag
         text_cat(b, "c");
         break;
     case F_ENUM: text_cat(b, p->names[v]); break;
+    case F_ENUMO: text_cat(b, p->names[v - p->lo]); break;
     case F_TIME: ms_text(1.0f + 3999.0f * (float)v * (float)v * 1e-4f, b); break;
     case F_HZ: fixed_text((uint32_t)(2.0f * fm_exp2f((float)v * 0.1f) + 0.5f), b); text_cat(b, "Hz"); break;
     case F_LRATE: {                      /* an LFO's: Hz, or synced a length */
@@ -692,7 +761,7 @@ void app_say(const char *a, const char *b)
 static void say_splice(void)
 {
     char t[16], n[8];
-    int_text((int32_t)cur + 1, t);
+    int_text((int32_t)shown_sp() + 1, t);
     text_cat(t, "/");
     int_text((int32_t)nsplice, n);
     text_cat(t, n);
@@ -891,9 +960,9 @@ static int log_load(uint32_t type, void *dst, uint32_t max);
 #define LOG_TAIL (sizeof(glob_t) - offsetof(glob_t, trk))   /* the settings' second record: the tracks' sequences on */
 static void log_tidy(void);
 static uint32_t lbuf[PLAT_STORE_MAX / 4u];   /* (the loop's bytes: kept, loaded) */
-void app_init(void)
+static void settings_reload(glob_t *sp)   /* the settings as saved (the boot; phone mode's end): sp, a buffer */
 {
-    glob_t s;
+#define s (*sp)
     uint32_t i;
     int n;
     for (i = 0; i < sizeof s; i++)       /* (nothing left over: what a record does not hold reads as none) */
@@ -927,6 +996,13 @@ void app_init(void)
     } else {
         glob_defaults();
     }
+#undef s
+}
+void app_init(void)
+{
+    glob_t s;
+    uint32_t i;
+    settings_reload(&s);
     for (i = 0; i < NSPLICE; i++)
         sp_defaults(&splice[i].p);
     splice[0].start = 0;
@@ -946,6 +1022,7 @@ void app_init(void)
         ui.sec_last[i] = SECTIONS[i].pg[0];
     ui.rt_force = -1;
     ui.tk_force = -1;
+    ui.shown = (int32_t)cur;             /* (the splice shown: the one playing at the start) */
 }
 
 static int settings_save(void);
@@ -1061,9 +1138,13 @@ static int log_append(uint32_t type, const void *src, uint32_t len)   /* 0 = wri
     log_w += need;
     return 0;
 }
-static uint32_t loop_bytes(void)         /* the loop as kept (empty: 4 bytes of none) */
+static uint32_t ph_own_loop(uint32_t *dst, uint32_t max);   /* (phone mode, linked: the FM-1's own loop, aside) */
+static uint32_t loop_bytes(void)         /* the loop as kept (empty: 4 bytes of none); linked, the FM-1's own (the
+                                          * engine holds the phone's: 3f) */
 {
-    uint32_t n = loop_st == LS_PLAY || loop_st == LS_EMPTY ? eng_loop_export(lbuf, sizeof lbuf) : 0u;
+    uint32_t n = ph_own_loop(lbuf, sizeof lbuf);
+    if (n == 0xFFFFFFFFu)
+        n = loop_st == LS_PLAY || loop_st == LS_EMPTY ? eng_loop_export(lbuf, sizeof lbuf) : 0u;
     if (!n) {
         lbuf[0] = 0;
         n = 4u;
@@ -1159,6 +1240,7 @@ static int reel_load(void)               /* the boot: the reel saved, if whole; 
         splice[i] = h.sp[i];
     nsplice = h.nsplice;
     cur = h.cur;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     reel_len = h.len;
     return 0;
 }
@@ -1248,13 +1330,238 @@ static int reel_save(void)               /* SAVE held: the reel, its splices, th
 }
 
 /* ---------------------------------------------------------- the engine --- */
+/* phone mode's one-shot events (3c: the engine clears these requests itself, so they go out where they are made) */
+enum { PE_KEYS = 1, PE_TRANSPORT, PE_LOOP, PE_SYNC, PE_NUDGE, PE_PANIC, PE_GENES_OFF, PE_LAYOUT };
+static void ph_ev(uint32_t type, uint32_t a);
+/* 3e: linked, the reel (its samples, its length) is the phone's; the splice table stays the FM-1's (SET) */
+enum { PA_VIEW = 1, PA_DELETE, PA_CLEAR, PA_SAVE, PA_REVERT };
+static int ph_reel(void);                /* linked: the reel's samples are the phone's */
+static uint32_t reel_cap(void);          /* the reel's room, in samples (the phone's, linked) */
+static uint32_t ph_ask(uint32_t what, uint32_t a, uint32_t b, uint32_t c);   /* an ASK to the phone: its id */
+static int ph_touched(void);             /* linked, and the phone's layout taken or its reel edited */
+
+/* phone mode, linked (3d): the FM-1's own engine idle, the phone's sound (its USB audio into the FM-1) to the output,
+ * at the level the engine gives its own (the phone has applied LEVEL); its peaks and the rest from the phone's STATE */
+static volatile uint8_t ph_live;         /* (the main loop writes it, the audio reads it) */
+/* ---------------------------------------------------------------- MIDI --- */
+/* GLOBAL's MIDI page: a clock in (USB, the TRS jack) the tracks chosen follow (its tempo x DIV, kept on its beats),
+ * Start / Stop running PLAY (Start: those tracks from step 1); a clock out (USB) at track 1's tempo x DIV, Start /
+ * Stop with PLAY; notes in as the keys (a channel, or any); notes out: the keys, track 1's sequence (USB). What isn't
+ * asked for is read and let go: a full queue holds the computer's USB-MIDI back (SysEx too: the phone link, the
+ * backup, the installer) until the FM-1 is switched off */
+static struct {
+    uint32_t last_t, seen_ms, ticks;     /* the last tick's landing (ticks24), when (ms); ticks since the count began */
+    float per;                           /* a tick's length (us, smoothed); 0: none yet */
+    uint8_t run, beats0;                 /* a clock coming in; the count to begin again (RESET, Start) */
+    uint8_t lat_was;                     /* PLAY as last seen (Start / Stop out) */
+    volatile uint8_t out_rst;            /* the clock out from a tick, now (a Start sent) */
+    uint32_t mk_in, kout;                /* the keys MIDI notes hold; the keys sent out as notes */
+    float out_acc;                       /* (the render) the clock out's ticks owed */
+    int32_t sq_was, sq_note;             /* (the render) track 1's step last seen, its note sent (-1 none) */
+    uint32_t n_in, n_clk_out;            /* messages read; clock ticks sent (the checks) */
+} mclk = {0, 0, 0, 0.0f, 0, 0, 0, 0, 0, 0, 0.0f, -2, -1, 0, 0};
+
+static void midi_send3(uint32_t st, uint32_t d1, uint32_t d2)   /* to USB (cable 0) */
+{
+    plat_midi_send((st >> 4) | st << 8 | (d1 & 0x7Fu) << 16 | (d2 & 0x7Fu) << 24, TO_USB);
+}
+static float mdiv_k(int8_t d)            /* DIV: x 1/4 .. 4 */
+{
+    return d <= -2 ? 0.25f : d == -1 ? 0.5f : d == 1 ? 2.0f : d >= 2 ? 4.0f : 1.0f;
+}
+static int32_t key_note(uint32_t k)      /* a key's MIDI note (F3 53 .. G5 79, with OCT) */
+{
+    int32_t n = 53 + (int32_t)k + 12 * (int32_t)G.octave;
+    return n < 0 ? 0 : n > 127 ? 127 : n;
+}
+static void midi_play(int on, int from_start)   /* MIDI's Start / Continue / Stop: PLAY */
+{
+    if (on && !latched && reel_len) {
+        if (from_start && !G.mi_norst)
+            trk_reset = (uint8_t)(G.mi_trk ? G.mi_trk : 15u);
+        latched = 1;
+        app_say("MIDI", G.seq_on ? "SEQUENCE" : "PLAY");
+    } else if (on && from_start && !G.mi_norst) {   /* (playing: from step 1 all the same) */
+        trk_reset = (uint8_t)(G.mi_trk ? G.mi_trk : 15u);
+    } else if (!on && latched) {
+        latched = 0;
+        app_say("MIDI", "STOP");
+    }
+}
+static void midi_in(uint32_t now)        /* (each frame) everything that came in, read; the clock's tempo */
+{
+    uint32_t pkt;
+    int port = 0;
+    while (plat_midi_in(&pkt, &port)) {
+        uint32_t st = pkt >> 8 & 0xFFu, d1 = pkt >> 16 & 0x7Fu, d2 = pkt >> 24 & 0x7Fu;
+        int ck = port == PORT_USB ? G.mi_usb : port == PORT_TRS ? G.mi_trs : 0;
+        int nt = port == PORT_USB ? G.ni_usb : port == PORT_TRS ? G.ni_trs : 0;
+        mclk.n_in++;
+        if (st == 0xF8u && ck) {         /* a tick: 24 a beat */
+#ifdef PLAT_HOST
+            uint32_t t = plat_ms() * 1000u * PLAT_TICKS_PER_US;   /* (the simulator: its own time; its stamps are the
+                                                                   * computer's, running faster) */
+#else
+            uint32_t t = plat_midi_in_t24();   /* (where it landed: fm1.toml midi_stamp) */
+#endif
+            if (mclk.run) {
+                float dt = (float)(t - mclk.last_t) * (1.0f / (float)PLAT_TICKS_PER_US);
+                if (dt > 1000.0f && dt < 150000.0f)   /* (10 .. 2500 BPM: else a gap, not a tick) */
+                    mclk.per = mclk.per > 0.0f ? mclk.per + (dt - mclk.per) * 0.08f : dt;
+            }
+            if (!mclk.run) {             /* (a clock from here: its count, the followers' beats, from 0) */
+                ui.redraw = 1;
+                mclk.beats0 = 1;
+            }
+            mclk.run = 1;
+            mclk.last_t = t;
+            mclk.seen_ms = now;
+            mclk.ticks++;
+        } else if ((st == 0xFAu || st == 0xFBu) && ck) {   /* Start (from the top), Continue */
+            if (st == 0xFAu)
+                mclk.beats0 = 1;
+            if (!G.mi_noss)
+                midi_play(1, st == 0xFAu);
+        } else if (st == 0xFCu && ck) {
+            if (!G.mi_noss)
+                midi_play(0, 0);
+        } else if ((st & 0xE0u) == 0x80u && nt && (!G.ni_ch || (st & 15u) + 1u == G.ni_ch)) {   /* a note: a key */
+            int32_t k = (int32_t)d1 - 53 - 12 * (int32_t)G.octave;
+            while (k < 0)
+                k += 12;
+            while (k >= (int32_t)NKEYS)
+                k -= 12;
+            if ((st & 0xF0u) == 0x90u && d2)
+                mclk.mk_in |= 1u << k;
+            else
+                mclk.mk_in &= ~(1u << k);
+        }
+    }
+    if (!G.ni_usb && !G.ni_trs)
+        mclk.mk_in = 0;
+    if (mclk.run && (now - mclk.seen_ms > 600u || (!G.mi_usb && !G.mi_trs))) {   /* the clock gone: the BPM again */
+        mclk.run = 0;
+        mclk.per = 0.0f;
+        ui.redraw = 1;
+    }
+    if (mclk.beats0) {                   /* (the count from here: a clock appearing, Start, RESET) */
+        mclk.beats0 = 0;
+        mclk.ticks = mclk.run ? 1u : 0u;   /* (the tick just in: the first) */
+        clk_beats = 0.0f;
+    }
+    if (mclk.run && mclk.per > 0.0f) {   /* the followers at its tempo, nudged onto its beats (5 % at most) */
+        float dk = mdiv_k(G.mi_div), tempo = 60e6f / (mclk.per * 24.0f) * dk;
+        float err = (float)(mclk.ticks ? mclk.ticks - 1u : 0u) * (1.0f / 24.0f) * dk - clk_beats, c;   /* (the
+                                          * first tick at 0) */
+        if (err > 0.5f || err < -0.5f) {  /* (half a beat off or more, a pause, another DIV: its count from here,
+                                          * not chased) */
+            clk_beats += err;
+            err = 0.0f;
+        }
+        c = err * 0.5f;
+        c = c > 0.05f ? 0.05f : c < -0.05f ? -0.05f : c;
+        clk_trk = (uint8_t)(G.mi_trk ? G.mi_trk : 15u);
+        clk_ratio = tempo / (float)(G.bpm < 40u ? 40u : G.bpm) * (1.0f + c);
+    } else {
+        clk_ratio = 0.0f;
+    }
+    if (latched != mclk.lat_was) {       /* CLOCK OUT: Start / Stop with PLAY */
+        mclk.lat_was = latched;
+        if (G.mo_usb && !G.mo_noss) {
+            plat_midi_send(0x0Fu | (latched ? 0xFAu : 0xFCu) << 8, TO_USB);
+            if (latched)
+                mclk.out_rst = 1;
+        }
+    }
+}
+static void midi_keys_out(uint32_t keys)   /* NOTES OUT: the keys pressed and let go (not the ones MIDI holds) */
+{
+    uint32_t d = keys ^ mclk.kout, k;
+    if (!G.no_usb || G.no_what == NO_SEQ) {
+        d = mclk.kout;                   /* (off: the ones still on, let go) */
+        keys = 0;
+    }
+    for (k = 0; d && k < (uint32_t)NKEYS; k++)
+        if (d >> k & 1u) {
+            midi_send3((keys >> k & 1u ? 0x90u : 0x80u) | G.no_ch, (uint32_t)key_note(k), keys >> k & 1u ? 100u : 0u);
+            d &= ~(1u << k);
+        }
+    mclk.kout = keys;
+}
+static void midi_render_out(uint32_t n)   /* (the render) the clock out; track 1's sequence's notes out */
+{
+    if (G.mo_usb) {
+        float k0 = clk_ratio > 0.0f && (clk_trk & 1u) ? clk_ratio : 1.0f, c = 0.0f;
+        float tpf = (float)(G.bpm < 40u ? 40u : G.bpm) * k0 * mdiv_k(G.mo_div) * (24.0f / 60.0f / E_FS);
+        if (mclk.out_rst) {
+            mclk.out_rst = 0;
+            mclk.out_acc = 1.0f;         /* (a tick at once: the beat's start) */
+        }
+        mclk.out_acc += (float)n * tpf;
+        while (mclk.out_acc >= 1.0f && c < 8.0f) {
+            plat_midi_send(0x0Fu | 0xF8u << 8, TO_USB);
+            mclk.n_clk_out++;
+            mclk.out_acc -= 1.0f;
+            c += 1.0f;
+        }
+    }
+    {
+        int32_t st = G.no_usb && G.no_what != NO_KEYS && latched && G.seq_on ? trk_step[0] : -1;
+        if (st != mclk.sq_was) {
+            mclk.sq_was = st;
+            if (mclk.sq_note >= 0)
+                midi_send3(0x80u | G.no_ch, (uint32_t)mclk.sq_note, 0);
+            mclk.sq_note = -1;
+            if (st >= 0 && G.seq[(uint32_t)st % NSTEP] >= 0) {
+                int32_t nn = 60 + play_note;
+                nn = nn < 0 ? 0 : nn > 127 ? 127 : nn;
+                midi_send3(0x90u | G.no_ch, (uint32_t)nn, 100);
+                mclk.sq_note = nn;
+            }
+        }
+    }
+}
+
+static uint32_t ph_kin;                  /* the keys held on the phone's page (KEY, 5A): the FM-1's keys' bits, as its own */
+static uint32_t all_keys(void) { return plat_keys() | ph_kin | mclk.mk_in; }   /* (the panel's, the phone's, MIDI's) */
+static const int32_t *ph_in;
 void app_usb_in(const int32_t *lr, uint32_t n)
 {
     (void)n;
-    eng_usb_in(lr);
+    if (ph_live)
+        ph_in = lr;
+    else
+        eng_usb_in(lr);
 }
-void app_render(int32_t *lr, uint32_t n, uint32_t master_q12) { eng_render(lr, n, master_q12); }
-void app_panic(void) { eng_panic(); }
+/* the phone's sound faded, never cut: 10 ms in when it comes, 10 ms out from its last sample when it stops (the cable
+ * pulled, the app gone, the link lost), over the FM-1's own engine coming back from silence */
+#define PH_RAMP 74                       /* (32768 / 441: 10 ms at 44.1 kHz) */
+static int32_t ph_g, ph_hold[2];         /* (its gain, 0 .. 32768; its last sample, held while it fades) */
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    uint32_t i, c;
+    int live = ph_live;
+    const int32_t *in = live ? ph_in : (const int32_t *)0;
+    if (!live) {
+        eng_render(lr, n, master_q12);
+        midi_render_out(n);
+        if (!ph_g)
+            return;
+    }
+    for (i = 0; i < n; i++) {
+        int32_t t = in ? 32768 : 0;
+        ph_g = ph_g < t ? (ph_g + PH_RAMP > t ? t : ph_g + PH_RAMP) : ph_g > t ? (ph_g - PH_RAMP < t ? t : ph_g - PH_RAMP) : ph_g;
+        for (c = 0; c < 2u; c++) {
+            int32_t v = in ? (int32_t)(((int64_t)in[2u * i + c] * (int64_t)master_q12) >> 13) : ph_hold[c];
+            int32_t o = (int32_t)(((int64_t)v * ph_g) >> 15);
+            if (in)
+                ph_hold[c] = v;
+            lr[2u * i + c] = live ? o : lr[2u * i + c] + o;   /* (the engine's way: in / 256 x 128 x MASTER) */
+        }
+    }
+    ph_in = 0;
+}
+void app_panic(void) { eng_panic(); ph_ev(PE_PANIC, 0); }
 
 /* ------------------------------------------------------------- the reel --- */
 static void splice_bounds(uint32_t i, uint32_t *s0, uint32_t *s1)
@@ -1276,17 +1583,21 @@ static void reel_clear(void)
     latched = 0;
     recording = 0;
     eng_genes_off();
+    ph_ev(PE_GENES_OFF, 0);
     nsplice = 1;
     cur = 0;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     splice[0].start = 0;
     splice[0].rate = G.rate;
     reel_len = 0;
+    if (ph_reel())                       /* (linked: the phone's reel cleared, the FM-1's own kept) */
+        ph_ask(PA_CLEAR, 0, 0, 0);
 }
 
 static int rec_start(void)               /* a new splice at the reel's end, at GLOBAL's rate: 0 = no room */
 {
     uint32_t len = reel_len, from = cur < nsplice ? cur : 0u;
-    if (len >= REEL_N - 2205u)
+    if (len >= reel_cap() - 2205u)
         return 0;
     if (len > 0u) {
         if (nsplice >= NSPLICE)
@@ -1296,6 +1607,7 @@ static int rec_start(void)               /* a new splice at the reel's end, at G
         nsplice = nsplice + 1u;
     }
     cur = nsplice - 1u;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     splice[cur].rate = G.rate;
     recording = REC_NEW;
     return 1;
@@ -1321,6 +1633,7 @@ static int splice_cut(uint32_t at)       /* a new splice starts there (the play 
     sp_copy(i + 1u, i);
     nsplice = nsplice + 1u;
     cur = i + 1u;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     return 1;
 }
 
@@ -1331,14 +1644,18 @@ static uint32_t splice_delete(uint32_t d)   /* (the sound faded) splice d gone, 
     if (d >= nsplice || !len)
         return 0;
     eng_genes_off();
+    ph_ev(PE_GENES_OFF, 0);
     splice_bounds(d, &s0, &s1);
     n = s1 - s0;
     if (nsplice == 1u) {
         reel_clear();
         return len;
     }
-    for (i = s1; i < len; i++)
-        reel[i - n] = reel[i];
+    if (ph_reel())                       /* (linked: the phone moves its samples and its loop's notes) */
+        ph_ask(PA_DELETE, d, s0, s1);
+    else
+        for (i = s1; i < len; i++)
+            reel[i - n] = reel[i];
     reel_len = len - n;
     for (i = d; i + 1u < nsplice; i++) {
         splice[i].start = splice[i + 1u].start - n;
@@ -1349,6 +1666,7 @@ static uint32_t splice_delete(uint32_t d)   /* (the sound faded) splice d gone, 
     nsplice = nsplice - 1u;
     if (cur > d || cur >= nsplice)
         cur = cur ? cur - 1u : 0u;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     for (i = 0; i < NSTEP * NTRACK; i++) {   /* the sequences: their steps on it a rest, after it one down */
         volatile int8_t *q = &trk_seq(i / NSTEP)[i % NSTEP];
         if (*q == (int8_t)d)
@@ -1356,7 +1674,8 @@ static uint32_t splice_delete(uint32_t d)   /* (the sound faded) splice d gone, 
         else if (*q > (int8_t)d)
             (*q)--;
     }
-    eng_loop_splice_gone(d);
+    if (!ph_reel())
+        eng_loop_splice_gone(d);
     ui.set_dirty = 1;
     ui.peaks_to = 0;
     return n;
@@ -1364,7 +1683,7 @@ static uint32_t splice_delete(uint32_t d)   /* (the sound faded) splice d gone, 
 
 static int splice_join(void)             /* the current splice joins the one before (at the same rate) */
 {
-    uint32_t i, c = cur;
+    uint32_t i, c = shown_sp();
     if (c == 0u || c >= nsplice || recording || splice[c].rate != splice[c - 1u].rate)
         return 0;
     for (i = c; i + 1u < nsplice; i++) {
@@ -1373,12 +1692,15 @@ static int splice_join(void)             /* the current splice joins the one bef
     }
     nsplice = nsplice - 1u;
     cur = c - 1u;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     return 1;
 }
 
 static void peaks_update(void)           /* the reel's columns, as far as it is recorded */
 {
     uint32_t len = reel_len, c, per = REEL_N / WAVE_W;
+    if (ph_reel())                       /* (linked: the phone's overview, VIEW 0) */
+        return;
     if (len < ui.peaks_to * per) {
         for (c = 0; c < WAVE_W; c++)
             ui.peak[c] = 0;
@@ -1414,9 +1736,36 @@ static void page_to(uint32_t pg)        /* (a question asked goes with its page)
     ui.redraw = 1;
     app_say(PAGES[pg].name, "");
 }
-static const prm_t *page_k(uint32_t pg, uint32_t i)   /* the page's K(i + 1) as SELECT has it (DELAY: its tone's;
-                                                       * the EQ: its low and high together) */
+static uint32_t mod_route_tgt(uint32_t q)   /* route q (its source q / 2, its route q % 2): its target (0 none) */
 {
+    uint32_t i = q / 2u, r = q % 2u, tg = i < NLFO ? G.lfo[i].tgt[r] : G.menv[(i - NLFO) % NMENV].tgt[r];
+    return tg < NTGT ? tg : 0u;
+}
+static void tgt_text(uint32_t v, char *b);
+static void mod_route_name(uint32_t q, char *t)   /* "L1 SIZE", "E2 PITCH" */
+{
+    uint32_t i = q / 2u;
+    char m[4] = {i < NLFO ? 'L' : 'E', (char)('1' + (i < NLFO ? i : i - NLFO)), ' ', 0}, tn[20];
+    t[0] = 0;
+    text_cat(t, m);
+    tgt_text(mod_route_tgt(q), tn);
+    text_cat(t, tn);
+}
+static const prm_t LFO_OFF[NLFO] = {     /* an LFO's OFFSET (SELECT's third on its page: K3) */
+    {"OFFSET", GP(lfo_off[0]), -100, 100, F_SEMI, 0}, {"OFFSET", GP(lfo_off[1]), -100, 100, F_SEMI, 0},
+    {"OFFSET", GP(lfo_off[2]), -100, 100, F_SEMI, 0}, {"OFFSET", GP(lfo_off[3]), -100, 100, F_SEMI, 0}};
+static const prm_t K_NONE = NONE;
+static const prm_t *page_k(uint32_t pg, uint32_t i)   /* the page's K(i + 1) as SELECT has it (DELAY: its tone's;
+                                                       * the EQ: its low and high together; an LFO: its OFFSET) */
+{
+    if (pg >= PG_LFO1 && pg <= PG_LFO4 && ui.route[pg] == 2u && (i & 3u) >= 2u)
+        return (i & 3u) == 2u ? &LFO_OFF[pg - PG_LFO1] : &K_NONE;
+    if (pg == PG_MOD && (i & 3u) == 1u && ui.msrc >= NLFO)   /* (MOD: a MOD ENV has no OFFSET) */
+        return &K_NONE;
+    if (pg == PG_MIDI)                   /* MIDI: SELECT's part's knobs */
+        return &MIDI_K[ui.route[PG_MIDI] % NMIDI][i & 3u];
+    if (pg == PG_GLO)                    /* GLOBAL: its rows, SELECT's: MIXER, GLOBAL, PITCH */
+        return &PAGES[ui.route[PG_GLO] == 0u ? PG_MIXER : ui.route[PG_GLO] == 2u ? PG_PITCH : PG_GLO].k[i & 3u];
     if (pg == PG_DELAY && ui.route[PG_DELAY] & 1u)
         return &PAGES[PG_TONE].k[i & 3u];
     if (pg == PG_EQ && ui.route[PG_EQ] == 2u)
@@ -1575,7 +1924,8 @@ static void gl_make(void)                /* (once) which bytes of the settings g
     for (pg = 0; pg < NPAGE; pg++)
         for (k = 0; k < 4u; k++) {
             const prm_t *q = &PAGES[pg].k[k];
-            if (!q->name || q->where != W_G || q->fmt == F_ENUM || q->fmt == F_ONOFF || q->fmt == F_STEP ||
+            if (!q->name || q->where != W_G || q->fmt == F_ENUM || q->fmt == F_ENUMO || q->fmt == F_ONOFF ||
+                q->fmt == F_STEP ||
                 q->fmt == F_TGT)
                 continue;
             for (r = 0; r < (q->rt ? 2u : 1u); r++)
@@ -1695,6 +2045,7 @@ static void us_put(const ustate_t *u, uint32_t now)   /* u (the octave as it is)
     nsplice = u->nsplice ? u->nsplice : 1u;
     if (cur >= nsplice)
         cur = nsplice - 1u;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     ui.set_dirty = 1;
     ui.redraw = 1;
 }
@@ -1855,7 +2206,7 @@ static void bk_copy(uint32_t off, uint8_t *d, uint32_t n, int to_blob)   /* out 
 static void bk_dump_start(void)          /* a backup: the settings, the splices, the loop as they are now */
 {
     uint32_t i;
-    if (recording || bk.state != BK_IDLE) {
+    if (recording || bk.state != BK_IDLE || ph_touched()) {   /* (linked, the phone's reel in: not the FM-1's) */
         bk_send32(0x37, 0, 0);
         return;
     }
@@ -1930,6 +2281,7 @@ static int bk_answer(int yes, uint32_t now)   /* (EDIT, HOME while the restore a
     recording = REC_OFF;
     fade_to = 0;
     eng_genes_off();
+    ph_ev(PE_GENES_OFF, 0);
     bk.state = BK_RECV;
     bk.off = 0;
     bk.crc = 0xFFFFFFFFu;
@@ -1938,18 +2290,577 @@ static int bk_answer(int yes, uint32_t now)   /* (EDIT, HOME while the restore a
     app_say("RESTORING", "");
     return 1;
 }
+/* ------------------------------------------------------------- phone mode: the link (phone/PROTOCOL.md) --- */
+/* step 3a: the companion app says HELLO (50: protocol version, engine build, reel capacity, output rate), the FM-1
+ * answers WELCOME (40: its protocol version, sizeof glob_t, sizeof splice_t, NSPLICE); then each side PINGs every
+ * 500 ms (51 / 41: a counter), and 2 s without a frame from the phone (or its BYE, 5F) is standalone again. Linked,
+ * nothing else changes yet: the sound is still the FM-1's (the settings, the events, the state: next steps). */
+#define PH_VERSION 1u
+#define PH_PING_MS 500u
+#define PH_LOST_MS 2000u
+/* 3b, the settings (SET, 42): G, the splice table and cur in 32-byte blocks, each with a 16-bit hash of what went
+ * across. 8 blocks are hashed a frame (all 42 in about 6 frames); a block whose hash changed goes across whole. One
+ * block every 100 ms goes across anyway, round the 42 (4 s), so a change a hash missed is mended. Linking: all. The
+ * phone takes a splice's own values (.p) from the table, never its start or rate (the reel's layout is the phone's). */
+#define PH_BLK 32u
+#define PH_NG ((sizeof(glob_t) + PH_BLK - 1u) / PH_BLK)
+#define PH_NS ((sizeof(splice_t) * NSPLICE + PH_BLK - 1u) / PH_BLK)
+#define PH_NB (PH_NG + PH_NS + 1u)
+#define PH_LOOP_MAX (16u + 256u * 8u)    /* 3f: a note loop's bytes at most (eng_loop_export: 256 notes) */
+static struct {
+    uint8_t on;                          /* linked */
+    uint32_t heard, sent, pings, links;  /* the last frame from the phone; the last PING out; PINGs sent; links made */
+    uint64_t due;                        /* blocks to send (bit i: block i) */
+    uint16_t sum[PH_NB];                 /* each block's hash as last sent */
+    uint8_t scan, rr;                    /* the next block to hash; the next to send anyway */
+    uint32_t rr_t, sets;                 /* the last such send; SET frames sent */
+    uint8_t qt[8], qn;                   /* 3c: one-shot events waiting (type; its argument below) */
+    uint32_t qa[8];
+    uint16_t hk, ht;                     /* the KEYS and TRANSPORT snapshots' hashes as last sent */
+    uint32_t snap_t, evs;                /* their last resend; EVENT frames sent */
+    uint8_t len_now[NTRACK];             /* 3d: each track's LENGTH as the phone's engine plays it (STATE) */
+    uint32_t states;                     /* STATE frames taken */
+    uint32_t cap;                        /* 3e: the phone's reel, its room in samples (HELLO) */
+    uint8_t lay, touched, aqn, ev8;      /* its table taken (LAYOUT); its reel edited; ASKs waiting; EVENT 8 to send */
+    uint32_t ask_id, asks, layouts, views, dones;   /* the last ASK's id; ASKs sent; LAYOUT, VIEW, DONE taken */
+    uint32_t view_id, view_t, view_a, view_n;   /* the close view asked: its ASK, when, its first sample, samples */
+    uint32_t save_id, load_id, done_rc;  /* SAVE's, REVERT's ASK waiting for its DONE; the last DONE's result */
+    uint32_t mods, loops;                /* 3f: MOD frames taken; note loops taken whole */
+    uint32_t sid, busy;                  /* the linked phone's session (HELLO); HELLOs of another refused (BUSY) */
+} ph;
+#ifdef PLAT_HOST
+#define APOOL
+#else
+#define APOOL __attribute__((section(".pool")))   /* (big buffers in the pool, as the engine's: not .bss) */
+#endif
+static struct {
+    splice_t own[NSPLICE];               /* the FM-1's own reel's table while linked (back on the way out) */
+    uint32_t own_n, own_cur, own_len;
+    uint32_t aq[4][5];                   /* ASKs waiting: id, what, 3 arguments */
+    uint32_t cv_first, cv_n, cv_cols;    /* the close view: its first sample, samples, columns (VIEW, an id) */
+    uint8_t cv[WAVE_W];                  /* (each column's loudest, 0 .. 127) */
+    uint32_t own_loop[PH_LOOP_MAX / 4u], own_loop_n;   /* 3f: the FM-1's own note loop while linked (0: none) */
+    uint32_t lp_total, lp_got;           /* the phone's, as its LOOP frames come (into lbuf: a save meanwhile drops it) */
+    uint8_t mb[PH_MOD_MAX + 8u];         /* (a MOD frame's bytes) */
+    glob_t gtmp;                         /* (the saved settings read back, on the way out) */
+} phx APOOL;
+static uint32_t ph_own_loop(uint32_t *dst, uint32_t max)   /* linked: the FM-1's own loop's bytes into dst, else ~0 */
+{
+    uint32_t i;
+    if (!ph.on)
+        return 0xFFFFFFFFu;
+    phx.lp_total = 0;                    /* (lbuf is the phone's loop's way in too: one coming is dropped) */
+    if (phx.own_loop_n > max)
+        return 0;
+    for (i = 0; i < phx.own_loop_n / 4u; i++)
+        dst[i] = phx.own_loop[i];
+    return phx.own_loop_n;
+}
+#define PH_TBL (((1ull << PH_NB) - 1u) & ~((1ull << PH_NG) - 1u))   /* the blocks of the splice table and cur */
+static int ph_reel(void) { return ph.on; }
+static int ph_touched(void) { return ph.on && (ph.lay || ph.touched); }
+static uint32_t reel_cap(void) { return ph.on && ph.cap ? ph.cap : REEL_N; }
+static uint32_t ph_ask(uint32_t what, uint32_t a, uint32_t b, uint32_t c)   /* queued: it goes after the table's
+                                                           * blocks (so the phone has the table it's about first) */
+{
+    uint32_t *q;
+    if (!ph.on || ph.aqn >= 4u)
+        return 0;
+    if (what != PA_VIEW) {               /* (an edit: the table and cur across again, ahead of it) */
+        ph.due |= PH_TBL;
+        ph.touched = 1;
+    }
+    ph.ask_id = (ph.ask_id + 1u) & 0x0FFFFFFFu;
+    if (!ph.ask_id)
+        ph.ask_id = 1;
+    q = phx.aq[ph.aqn++];
+    q[0] = ph.ask_id, q[1] = what, q[2] = a, q[3] = b, q[4] = c;
+    return ph.ask_id;
+}
+static void ph_view_want(uint32_t a, uint32_t b, uint32_t now)   /* (linked) the samples a .. b close, asked for */
+{
+    if (!ph.on || b <= a)
+        return;
+    if (ph.view_a == a && ph.view_n == b - a && (phx.cv_first == a && phx.cv_n == b - a ? 1 : now - ph.view_t < 1000u))
+        return;                          /* (here, or asked a moment ago: again after a second without it) */
+    if (ph.view_t && now - ph.view_t < 100u)
+        return;                          /* (a drag: 10 a second at most) */
+    ph.view_a = a, ph.view_n = b - a, ph.view_t = now ? now : 1u;
+    ph.view_id = ph_ask(PA_VIEW, a, b - a, WAVE_W);
+}
+/* the loudest sample (0 .. 32767) in a .. b, every st-th: the FM-1's reel, or linked the phone's views of its own
+ * (the close view where it holds a .. b, else the overview's columns) */
+static uint32_t wv_peak(uint32_t a, uint32_t b, uint32_t st)
+{
+    uint32_t m = 0, i, c0, c1;
+    if (!ph.on) {
+        for (i = a; i < b && i < reel_len; i += st) {
+            uint32_t v = (uint32_t)(reel[i] < 0 ? -reel[i] : reel[i]);
+            m = v > m ? v : m;
+        }
+        return m;
+    }
+    if (phx.cv_cols && phx.cv_n && a >= phx.cv_first && b <= phx.cv_first + phx.cv_n) {
+        float k = (float)phx.cv_cols / (float)phx.cv_n;   /* (columns a sample: no 64-bit division on the FM-1) */
+        c0 = (uint32_t)((float)(a - phx.cv_first) * k);
+        c1 = (uint32_t)((float)(b - phx.cv_first) * k + 0.999f);
+        for (i = c0; i < c1 && i < phx.cv_cols; i++)
+            m = phx.cv[i] > m ? phx.cv[i] : m;
+        return m * 258u;
+    }
+    st = reel_cap() / WAVE_W;
+    c0 = a / st, c1 = (b + st - 1u) / st;
+    for (i = c0; i < c1 && i < ui.peaks_to; i++)
+        m = ui.peak[i] > m ? ui.peak[i] : m;
+    return m * 32767u / 34u;
+}
+static uint32_t ph_len_now(uint32_t t)   /* a track's LENGTH as it plays: the phone's while linked */
+{
+    return ph.on && ph.states ? ph.len_now[t % NTRACK] : eng_len_now(t);
+}
+static void ph_ev(uint32_t type, uint32_t a)   /* a one-shot event, queued for the next frame (linked only) */
+{
+    if (!ph.on || ph.qn >= 8u)
+        return;
+    ph.qt[ph.qn] = (uint8_t)type;
+    ph.qa[ph.qn++] = a;
+}
+/* the keys as the engine reads them: held, note (+128), note_seq, held_n, held_order (EVENT type 1) */
+static uint32_t ph_keys(uint8_t *f)
+{
+    uint32_t i, n = held_n < 32u ? held_n : 32u;
+    f[0] = PE_KEYS;
+    bk_put32(f + 1, held);
+    bk_put32(f + 6, (uint32_t)(note + 128) & 0x0FFFFFFFu);
+    bk_put32(f + 11, note_seq & 0x0FFFFFFFu);
+    f[16] = (uint8_t)n;
+    for (i = 0; i < n; i++)
+        f[17 + i] = held_order[i] & 0x7Fu;
+    return 17u + n;
+}
+/* PLAY, the loop running, scrub, the output's fade, REC and its cursor, the keys' modes (EVENT type 2) */
+static uint32_t ph_transport(uint8_t *f)
+{
+    uint32_t v[10] = {latched, loop_run, scrub_on, scrub_at, scrub_rate, fade_to, recording, rec_cursor, key_splices,
+                      arp_recording};
+    uint32_t i;
+    f[0] = PE_TRANSPORT;
+    for (i = 0; i < 10u; i++)
+        bk_put32(f + 1 + 5u * i, v[i]);
+    return 51u;
+}
+static uint32_t ph_block(uint32_t i, uint8_t *d, uint8_t *region, uint32_t *off)   /* block i's bytes now, into d */
+{
+    const volatile uint8_t *p;
+    uint32_t n, k;
+    if (i < PH_NG) {
+        *region = 0, *off = i * PH_BLK, p = (const volatile uint8_t *)&G + *off;
+        n = sizeof(glob_t) - *off;
+    } else if (i < PH_NG + PH_NS) {
+        *region = 1, *off = (i - PH_NG) * PH_BLK, p = (const volatile uint8_t *)&splice[0] + *off;
+        n = sizeof(splice_t) * NSPLICE - *off;
+    } else {                             /* (region 2: cur, nsplice, the splice shown: SELECT's on HOME, ENVELOPE) */
+        uint32_t v[3] = {cur, nsplice, shown_sp()};
+        *region = 2, *off = 0;
+        for (k = 0; k < 12u; k++)
+            d[k] = (uint8_t)(v[k / 4u] >> (8u * (k % 4u)));
+        return 12u;
+    }
+    if (n > PH_BLK)
+        n = PH_BLK;
+    for (k = 0; k < n; k++)
+        d[k] = p[k];
+    return n;
+}
+static uint16_t ph_hash(const uint8_t *d, uint32_t n) { return (uint16_t)crc_upd(0xFFFFFFFFu, d, n); }
+static void ph_send(uint8_t cmd, const uint32_t *v, uint32_t nv)   /* a phone-mode frame of numbers (5 x 7 bits) */
+{
+    uint8_t d[5u * 5u];
+    uint32_t i;
+    for (i = 0; i < nv && i < 5u; i++)
+        bk_put32(d + 5u * i, v[i]);
+    bk_send(cmd, d, 5u * i);
+}
+static void ph_drop(const char *why)     /* standalone again */
+{
+    uint32_t i;
+    if (!ph.on)
+        return;
+    ph.on = 0;
+    ph_kin = 0;                          /* (the phone's keys up) */
+    settings_reload(&phx.gtmp);          /* (its saved settings: a linked setup is kept on the phone, as a preset) */
+    for (i = 0; i < NSPLICE; i++)        /* (3e: its own reel's table, as it was: its samples were never touched) */
+        splice[i] = phx.own[i];
+    nsplice = phx.own_n;
+    cur = phx.own_cur;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
+    reel_len = phx.own_len;
+    ui.peaks_to = 0;                     /* (its own columns again) */
+    {   /* (3f: its own note loop, as it was; LOOP on or off as now) */
+        uint32_t lr = loop_run;
+        if (!phx.own_loop_n || eng_loop_import(phx.own_loop, phx.own_loop_n) != 0)
+            eng_loop_empty();
+        loop_run = lr;
+        for (i = 0; i < NTGT; i++)
+            mod_now[i] = 0.0f;
+    }
+    ph_live = 0;                         /* (the FM-1's engine on again, from silence) */
+    eng_genes_off();
+    ui.redraw = 1;
+    app_say("PHONE", why);
+}
+static void ph_tick(uint32_t now)        /* (each frame) the PINGs out; the phone gone quiet */
+{
+    if (!ph.on)
+        return;
+    if (now - ph.heard > PH_LOST_MS) {
+        ph_drop("LOST");
+        return;
+    }
+    if (now - ph.sent >= PH_PING_MS && plat_sysex_room() >= 16u) {
+        uint32_t c = ++ph.pings & 0x0FFFFFFFu;
+        ph_send(0x41, &c, 1);
+        ph.sent = now;
+    }
+    {
+        uint8_t d[PH_BLK], f[6u + PH_BLK + PH_BLK / 7u + 2u], region;
+        uint32_t k, i, n, off;
+        for (k = 0; k < 8u; k++) {       /* (the settings: 8 blocks hashed a frame) */
+            i = ph.scan;
+            ph.scan = (uint8_t)((ph.scan + 1u) % PH_NB);
+            n = ph_block(i, d, &region, &off);
+            if (ph_hash(d, n) != ph.sum[i])
+                ph.due |= 1ull << i;
+        }
+        if (now - ph.rr_t >= 100u) {     /* (one anyway, round them all) */
+            ph.due |= 1ull << ph.rr;
+            ph.rr = (uint8_t)((ph.rr + 1u) % PH_NB);
+            ph.rr_t = now;
+        }
+        if (ph.ev8 && plat_sysex_room() >= 16u) {   /* 3e: LAYOUT TAKEN, before the table it's about */
+            uint8_t e8[6] = {PE_LAYOUT, 0, 0, 0, 0, 0};
+            bk_send(0x43, e8, 6);
+            ph.evs++;
+            ph.ev8 = 0;
+        }
+        while (!ph.ev8 && ph.due && plat_sysex_room() >= 64u) {
+            for (i = 0; !(ph.due >> i & 1u); i++)
+                ;
+            ph.due &= ~(1ull << i);
+            n = ph_block(i, d, &region, &off);
+            ph.sum[i] = ph_hash(d, n);
+            f[0] = region;
+            bk_put32(f + 1, off);
+            bk_send(0x42, f, 6u + bk_enc(d, n, f + 6));
+            ph.sets++;
+        }
+        while (ph.aqn && !(ph.due & PH_TBL) && plat_sysex_room() >= 64u) {   /* 3e: the ASKs (the table first) */
+            for (k = 0; k < 5u; k++)
+                bk_put32(f + 5u * k, phx.aq[0][k]);
+            bk_send(0x44, f, 25u);
+            ph.asks++;
+            for (k = 1; k < ph.aqn; k++)
+                for (i = 0; i < 5u; i++)
+                    phx.aq[k - 1u][i] = phx.aq[k][i];
+            ph.aqn--;
+        }
+    }
+    {   /* 3c, the events: the one-shots queued, then the keys' and the transport's state when it changed (and each
+         * second anyway, mending a lost one) */
+        uint8_t f[64];
+        uint32_t i, n;
+        uint16_t h;
+        int again = now - ph.snap_t >= 1000u;
+        while (ph.qn && plat_sysex_room() >= 16u) {
+            f[0] = ph.qt[0];
+            bk_put32(f + 1, ph.qa[0]);
+            bk_send(0x43, f, 6);
+            ph.evs++;
+            for (i = 1; i < ph.qn; i++)
+                ph.qt[i - 1] = ph.qt[i], ph.qa[i - 1] = ph.qa[i];
+            ph.qn--;
+        }
+        n = ph_keys(f);
+        h = ph_hash(f, n);
+        if ((h != ph.hk || again) && plat_sysex_room() >= 64u) {
+            bk_send(0x43, f, n);
+            ph.hk = h;
+            ph.evs++;
+        }
+        n = ph_transport(f);
+        h = ph_hash(f, n);
+        if ((h != ph.ht || again) && plat_sysex_room() >= 64u) {
+            bk_send(0x43, f, n);
+            ph.ht = h;
+            ph.evs++;
+        }
+        if (again)
+            ph.snap_t = now;
+    }
+}
+/* LAYOUT (53): flags, nsplice, reel_len; with flag 1 (a preset loaded, the link made) each splice's start and rate
+ * after them (5 + 1 bytes). Without: the reel's length only (recording, an ASK done) */
+static void ph_layout(const uint8_t *b, uint32_t n)
+{
+    uint32_t fl, ns, len, i;
+    if (n < 15u)
+        return;
+    fl = bk_get32(b), ns = bk_get32(b + 5), len = bk_get32(b + 10);
+    if (len > reel_cap())
+        return;
+    if (fl & 1u) {
+        if (ns < 1u || ns > NSPLICE || n < 15u + 6u * ns)
+            return;
+        for (i = 0; i < ns; i++) {       /* (in order, inside the reel, at a rate there is) */
+            uint32_t st = bk_get32(b + 15u + 6u * i);
+            if ((len ? st >= len : st) || (i && st <= bk_get32(b + 15u + 6u * (i - 1u))) || b[19u + 6u * i] >= NRATE)
+                return;
+        }
+        for (i = 0; i < ns; i++) {
+            splice[i].start = bk_get32(b + 15u + 6u * i);
+            splice[i].rate = b[19u + 6u * i];
+        }
+        nsplice = ns;
+        if (cur >= ns)
+            cur = ns - 1u;
+        ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
+        ph.lay = 1;
+        ph.ev8 = 1;                      /* (EVENT 8 out first, then the table: the phone takes the table's starts, rates
+                                          * and nsplice from the SETs after it; ph_tick, when there's room) */
+        ph.due |= PH_TBL;
+    }
+    reel_len = len;
+    if ((fl & 2u) && recording) {        /* (the phone's REC stopped by itself: its reel full, SOS>END at the end) */
+        recording = REC_OFF;
+        app_say("RECORDED", len >= reel_cap() - 2205u ? "REEL FULL" : "");
+    }
+    ph.layouts++;
+    ui.redraw = 1;
+}
+/* SETTINGS (56): region, offset, the bytes packed, as SET: a preset the phone loaded (REVERT, or its own screen), a
+ * control turned on the phone's page; region 2: cur (the splice chosen there; nsplice stays the FM-1's) */
+static void ph_settings(const uint8_t *b, uint32_t n)
+{
+    static uint8_t d[PH_BLK + 8u];
+    uint32_t region = b[0], off = bk_get32(b + 1), k, m;
+    volatile uint8_t *to;
+    if (n < 7u || n - 6u > PH_BLK + (PH_BLK + 6u) / 7u)
+        return;
+    m = bk_dec(b + 6, n - 6u, d);
+    if (m > PH_BLK || region > 2u)
+        return;
+    if (region == 2u) {
+        uint32_t c = (uint32_t)(d[0] | d[1] << 8 | d[2] << 16 | (uint32_t)d[3] << 24);
+        if (off == 8u && m >= 4u && c < nsplice) {   /* (the splice shown, scrolled on the phone's page: as SELECT) */
+            shown_touch(plat_ms());
+            ui.shown = (int32_t)c;
+            ui.redraw = 1;
+            return;
+        }
+        if (off == 0u && m >= 4u && c < nsplice) {
+            cur = c;
+            ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
+            ui.redraw = 1;
+        }
+        return;
+    }
+    if (region == 0u) {
+        if (off + m > sizeof(glob_t) || (off == 0u && (m < 4u || (uint32_t)(d[0] | d[1] << 8 | d[2] << 16 |
+                                                                              (uint32_t)d[3] << 24) != SET_MAGIC)))
+            return;                      /* (settings of another build: not taken) */
+        to = (volatile uint8_t *)&G + off;
+    } else {
+        if (off + m > sizeof(splice_t) * NSPLICE)
+            return;
+        to = (volatile uint8_t *)&splice[0] + off;
+    }
+    for (k = 0; k < m; k++)
+        to[k] = d[k];
+    ph.touched = 1;
+    ui.redraw = 1;
+}
+/* LOOP (58): the phone's note loop as eng_loop_export gives it (total 4: none), when it changes: its total bytes, this
+ * chunk's offset, the chunk (packed, 256 bytes at most). Whole, it goes into the FM-1's engine (idle: the loop's page
+ * reads it there); the FM-1's own is aside (back on the way out) */
+static void ph_loop(const uint8_t *b, uint32_t n)
+{
+    uint32_t total, off, m;
+    if (n < 11u || n - 10u > 256u + 37u)
+        return;
+    total = bk_get32(b), off = bk_get32(b + 5);
+    if (total > PH_LOOP_MAX || total > sizeof lbuf || total < 4u)
+        return;
+    if (off == 0u)
+        phx.lp_total = total, phx.lp_got = 0;
+    if (total != phx.lp_total || off != phx.lp_got)
+        return;                          /* (a chunk missed: wait for the next whole one) */
+    if (off + (n - 10u) * 7u / 8u > PH_LOOP_MAX)
+        return;
+    m = bk_dec(b + 10, n - 10u, (uint8_t *)lbuf + off);
+    if (off + m > total)
+        return;
+    phx.lp_got = off + m;
+    if (phx.lp_got == total) {
+        uint32_t lr = loop_run;          /* (LOOP on or off is the FM-1's own: kept) */
+        if (total == 4u || eng_loop_import(lbuf, total) != 0)
+            eng_loop_empty();
+        loop_run = lr;
+        phx.lp_total = 0;
+        ph.loops++;
+        ph.touched = 1;                  /* (the engine's loop now the phone's: no backup till standalone) */
+        ui.redraw = 1;
+    }
+}
+static void ph_sysex(const uint8_t *p, uint32_t n, uint32_t now)   /* a frame from the phone (50 .. 5F) */
+{
+    if (p[3] == 0x50u) {                 /* HELLO: version, build, capacity, rate, its session (a number of its own) */
+        uint32_t sid = n >= 29u ? bk_get32(p + 24) : 0u;
+        uint32_t v[5] = {PH_VERSION, sizeof(glob_t), sizeof(splice_t), NSPLICE, sid};
+        if (ph.on && sid != ph.sid) {    /* (another phone while one is linked: BUSY, its session; nothing else) */
+            if (plat_sysex_room() >= 32u)
+                ph_send(0x45, &sid, 1);
+            ph.busy++;
+            return;
+        }
+        if (plat_sysex_room() >= 32u)    /* (answered either way: the app reads the FM-1's version; WELCOME carries the
+                                          * session, so only that phone links. Not while the computer reads nothing: a
+                                          * send would wait; the phone says HELLO again) */
+            ph_send(0x40, v, 5);
+        if (n < 9u || bk_get32(p + 4) != PH_VERSION) {
+            app_say("PHONE", n >= 9u && bk_get32(p + 4) > PH_VERSION ? "UPDATE FM-1" : "UPDATE APP");
+            return;
+        }
+        ph.heard = ph.sent = now;
+        if (!ph.on) {
+            uint32_t i;
+            for (i = 0; i < NSPLICE; i++)    /* (3e: the FM-1's own reel's table aside; its samples stay) */
+                phx.own[i] = splice[i];
+            phx.own_n = nsplice, phx.own_cur = cur, phx.own_len = reel_len;
+            phx.own_loop_n = loop_st == LS_PLAY ? eng_loop_export(phx.own_loop, sizeof phx.own_loop) : 0u;
+            phx.lp_total = phx.lp_got = 0;
+            ph.cap = n >= 19u ? bk_get32(p + 14) : 0u;
+            ph.sid = sid;
+            ph.lay = ph.touched = 0, ph.aqn = 0, ph.ev8 = 0;
+            ph.view_id = ph.view_n = ph.view_t = 0;
+            ph.save_id = ph.load_id = 0;
+            phx.cv_cols = phx.cv_n = 0;
+            ui.peaks_to = 0;                 /* (the phone's overview: VIEW 0) */
+            ph.on = 1;
+            ph.links++;
+            ph.due = (1ull << PH_NB) - 1u;   /* (linked: every block across) */
+            ph.hk = ph.ht = 0;               /* (and the keys' and transport's state) */
+            ph.qn = 0;
+            ph.snap_t = now - 1000u;
+            ph.states = 0;
+            ph_live = 1;                     /* (the FM-1's engine idle: the phone's sound through) */
+            ph.rr_t = now;
+            ui.redraw = 1;
+            app_say("PHONE", "LINKED");
+        } else {                         /* (a HELLO while linked: the phone started again, its copy empty: everything
+                                          * across again, now, not over the next 4 s; the FM-1's own reel stays aside) */
+            ph.due = (1ull << PH_NB) - 1u;
+            ph.hk = ph.ht = 0;
+            ph.snap_t = now - 1000u;
+            ph.lay = 0;
+        }
+        return;
+    }
+    if (!ph.on)
+        return;
+    ph.heard = now;                      /* (any frame: still there) */
+    if (p[3] == 0x52u) {                 /* STATE: the phone's engine's, into the screen's variables */
+        static ph_state_t st;            /* (a frame of exactly its packed size only: 8 bytes for each 7) */
+        uint32_t k;
+        if (n - 4u != sizeof st + (sizeof st + 6u) / 7u || bk_dec(p + 4, n - 4u, (uint8_t *)&st) != sizeof st ||
+            st.version != PH_STATE_VERSION)
+            return;
+        ph_state_apply(&st);
+        for (k = 0; k < NTRACK; k++)
+            ph.len_now[k] = st.len_now[k];
+        renders = renders + 1u;          /* (the meters: they read the peaks once a block; the engine is idle) */
+        ph.states++;
+    } else if (p[3] == 0x53u)            /* LAYOUT: the phone's reel changed */
+        ph_layout(p + 4, n - 4u);
+    else if (p[3] == 0x54u && n >= 24u) {   /* VIEW: id, first, samples, columns, then each column's loudest */
+        uint32_t id = bk_get32(p + 4), first = bk_get32(p + 9), ns = bk_get32(p + 14), cols = bk_get32(p + 19), c;
+        const uint8_t *pk = p + 24;
+        if (cols > WAVE_W || n - 24u < cols)
+            return;
+        if (id == 0u) {                  /* the overview: as far as recorded, a column each reel_cap() / WAVE_W */
+            for (c = 0; c < cols; c++)
+                ui.peak[c] = (uint8_t)(pk[c] * 34u / 127u);
+            ui.peaks_to = cols;
+        } else if (id == ph.view_id && ns) {
+            for (c = 0; c < cols; c++)
+                phx.cv[c] = pk[c];
+            phx.cv_first = first, phx.cv_n = ns, phx.cv_cols = cols;
+        }
+        ui.redraw = 1;
+        ph.views++;
+    } else if (p[3] == 0x55u && n >= 14u) {   /* DONE: an ASK's id, its result (0 ok) */
+        uint32_t id = bk_get32(p + 4);
+        ph.done_rc = bk_get32(p + 9);
+        ph.dones++;
+        if (id && id == ph.save_id) {
+            ph.save_id = 0;
+            if (!ph.done_rc)
+                ui.set_dirty = 0, ui.anim_t = now ? now : 1u;
+            app_say(ph.done_rc ? "REEL SAVE" : "REEL SAVED", ph.done_rc ? "FAILED" : "ON PHONE");
+        } else if (id && id == ph.load_id) {
+            ph.load_id = 0;
+            app_say(ph.done_rc ? "REVERT" : "REVERTED", ph.done_rc ? "FAILED" : "");
+        }
+    } else if (p[3] == 0x56u && n >= 10u)   /* SETTINGS: a preset loaded on the phone, a block as SET's */
+        ph_settings(p + 4, n - 4u);
+    else if (p[3] == 0x57u) {            /* 3f, MOD: the targets modulated now (app/phstate.h) */
+        uint32_t m = n - 4u;
+        if (m <= PH_MOD_MAX + (PH_MOD_MAX + 6u) / 7u && ph_mod_apply(phx.mb, bk_dec(p + 4, m, phx.mb)) == 0)
+            ph.mods++;
+    } else if (p[3] == 0x58u)            /* LOOP: the phone's note loop, a chunk */
+        ph_loop(p + 4, n - 4u);
+    else if (p[3] == 0x5Au && n >= 9u)   /* KEY: the phone's page's keys held (the FM-1's keys' bits), as its own */
+        ph_kin = bk_get32(p + 4) & 0x07FFFFFFu;
+    else if (p[3] == 0x59u && n >= 9u) {   /* PLAY: pressed on the phone's page (on 1, off 0), as the FM-1's button */
+        uint32_t on = bk_get32(p + 4);
+        if (!on && latched) {
+            latched = 0;
+            app_say("STOP", "");
+        } else if (on && !latched && reel_len) {
+            latched = 1;
+            app_say(G.seq_on ? "SEQUENCE" : "PLAY", "");
+        }
+    }
+    else if (p[3] == 0x5Fu)              /* BYE */
+        ph_drop("BYE");
+}
+
+static uint32_t cpu_hi;                     /* the CPU's highest since the last 0x60 asked (app_frame) */
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     static uint8_t raw[BK_CHUNK + 8u];
     uint32_t now = plat_ms();
     if (n < 4u || p[0] != 0x7Du || p[1] != 0x52u || p[2] != 0x4Cu)
         return 0;
+    if (p[3] >= 0x50u && p[3] <= 0x5Fu) {   /* phone mode */
+        ph_sysex(p, n, now);
+        return 1;
+    }
     switch (p[3]) {
+    case 0x60: {                         /* the load, for a test from the computer: CPU now, its highest since the last
+                                          * ask, the page, xruns since the start (F0 7D 52 4C 60 c h p x0..x4 F7) */
+        uint8_t b[8];
+        uint32_t c = plat_cpu_pct(), x = plat_xruns();
+        b[0] = (uint8_t)(c > 127u ? 127u : c), b[1] = (uint8_t)(cpu_hi > 127u ? 127u : cpu_hi), b[2] = (uint8_t)ui.page;
+        b[3] = (uint8_t)(x & 127u), b[4] = (uint8_t)(x >> 7 & 127u), b[5] = (uint8_t)(x >> 14 & 127u);
+        cpu_hi = 0;
+        bk_send(0x60, b, 6u);
+        break;
+    }
     case 0x01:                           /* a backup */
         bk_dump_start();
         break;
     case 0x21:                           /* a restore: asked first */
-        if (n < 14u || recording || ui.saving || bk.state != BK_IDLE) {
+        if (n < 14u || recording || ui.saving || bk.state != BK_IDLE || ph_reel()) {
             bk_send32(0x37, 0, 0);
             break;
         }
@@ -2035,11 +2946,13 @@ int app_sysex(const uint8_t *p, uint32_t n)
             splice[i] = bk_sp[i];
         nsplice = bk.h.nsplice;
         cur = bk.h.cur < nsplice ? bk.h.cur : 0u;
+        ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
         reel_len = bk.h.len;
         if (bk.h.loop_n >= 16u)
             eng_loop_import(lbuf, bk.h.loop_n);
         else
             loop_cmd = LC_CLEAR;
+        ph_ev(PE_LOOP, LC_CLEAR);        /* (a restore's loop: the phone's from its own copy, step 3e) */
         ui.peaks_to = 0;
         bk.state = BK_IDLE;
         undo_reset();
@@ -2087,6 +3000,7 @@ static void fn_text(uint32_t f, char *b)   /* its name, with its state */
     case FN_SEQ: text_cat(b, (ui.track ? G.th[ui.track].mode == TM_SEQ : G.seq_on) ? "MODE: SEQ" : "MODE: HOLD"); break;
     case FN_TRKON: text_cat(b, G.th[ui.track % NTRACK].on ? "TRACK: ON" : "TRACK: OFF"); break;
     case FN_SYNC: text_cat(b, "SYNC ALL"); break;
+    case FN_MRESET: text_cat(b, "RESET"); break;
     case FN_NUDGE: text_cat(b, "NUDGE A STEP"); break;
     case FN_TRKCLR: text_cat(b, "CLEAR TRACK"); break;
     case FN_STEPCLR: text_cat(b, "CLEAR STEP"); break;
@@ -2117,6 +3031,12 @@ static void fn_text(uint32_t f, char *b)   /* its name, with its state */
         text_cat(b, mod_bit(ui.page) >= 0 && G.mod_off >> mod_bit(ui.page) & 1u ? "OFF" : "ON");
         break;
     case FN_MODALL: text_cat(b, G.mod_all_off ? "ALL MOD: OFF" : "ALL MOD: ON"); break;
+    case FN_MODSRC: {
+        char n[8] = {ui.msrc < NLFO ? 'L' : 'E', (char)('1' + (ui.msrc < NLFO ? ui.msrc : ui.msrc - NLFO)), ':', ' ', 0};
+        text_cat(b, n);
+        text_cat(b, G.mod_off >> ui.msrc & 1u ? "OFF" : "ON");
+        break;
+    }
     default: break;
     }
 }
@@ -2277,13 +3197,13 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
             app_say("DELETE", "REEL EMPTY");
             return;
         }
-        if (f == FN_REVERT && !reel_saved()) {
+        if (f == FN_REVERT && !ph_reel() && !reel_saved()) {
             app_say("REVERT", "NO SAVED REEL");
             return;
         }
         ui.ask_fn = (uint8_t)f;
         ui.ask_t = now ? now : 1u;
-        ui.ask_sp = (uint8_t)(cur < nsplice ? cur : 0u);
+        ui.ask_sp = (uint8_t)shown_sp();
         fn_text(f, t);
         app_say(t, gap ? "ALGO AGAIN" : "EDIT AGAIN");
         ui.msg_until = now + 5000u;
@@ -2320,7 +3240,11 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
         app_say("DELETING", "");
         break;
     case FN_REVERT:                      /* (a crossfade into the saved one: app_frame) */
-        if (!ui.saving && !ui.rv_t) {
+        if (ph_reel()) {                 /* (linked: the phone loads its saved one, SETTINGS and LAYOUT, then DONE) */
+            recording = REC_OFF;
+            ph.load_id = ph_ask(PA_REVERT, 0, 0, 0);
+            app_say("REVERT", "ON PHONE");
+        } else if (!ui.saving && !ui.rv_t) {
             recording = REC_OFF;
             ui.rv_t = now ? now : 1u;
             ui.rv_a = 0.0f;
@@ -2332,7 +3256,7 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
         app_say("REEL", "CLEARED");
         break;
     case FN_ENVRESET: {
-        volatile sp_par_t *p = &splice[cur < nsplice ? cur : 0u].p;
+        volatile sp_par_t *p = &splice[shown_sp()].p;
         p->att = 0;
         p->dec = 50;
         p->sus = 100;
@@ -2395,12 +3319,19 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
         int_text((int32_t)ui.track + 1, t);
         app_say(G.th[ui.track % NTRACK].on ? "ON: TRACK" : "OFF: TRACK", t);
         break;
+    case FN_MRESET:                      /* MIDI: the tracks that follow the clock from their first step, now */
+        trk_reset = (uint8_t)(G.mi_trk ? G.mi_trk : 15u);
+        mclk.beats0 = 1;                 /* (the clock's count from here) */
+        app_say("RESET", "STEP 1");
+        break;
     case FN_SYNC:                        /* every track from its start, now */
         trk_sync = 1;
+        ph_ev(PE_SYNC, 0);
         app_say("SYNC", "ALL");
         break;
     case FN_NUDGE:                       /* the track a step on, against the others */
         trk_nudge = (uint8_t)(ui.track + 1u);
+        ph_ev(PE_NUDGE, ui.track + 1u);
         int_text((int32_t)ui.track + 1, t);
         app_say("NUDGE", t);
         break;
@@ -2429,6 +3360,7 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
         static const char *const SAY[4] = {"REC", "ROUND", "DUB", "ROUND"};
         int sync = G.loop_sync && latched && G.seq_on;
         loop_cmd = LC_REC;
+        ph_ev(PE_LOOP, LC_REC);
         app_say("LOOP", sync && loop_st == LS_EMPTY ? (loop_wait == 1u ? "DISARMED" : "ARMED")
                         : sync && loop_st == LS_REC ? (loop_wait == 2u ? "ROUND" : "ENDS AT START")
                                                     : SAY[loop_st & 3u]);
@@ -2440,6 +3372,7 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
         break;
     case FN_LOOPCLR:
         loop_cmd = LC_CLEAR;
+        ph_ev(PE_LOOP, LC_CLEAR);
         app_say("LOOP", "CLEARED");
         break;
     case FN_LSYNC:
@@ -2494,6 +3427,11 @@ static void fn_run(uint32_t f, uint32_t now, uint32_t gap)   /* EDIT (or ALGO, o
         }
         break;
     }
+    case FN_MODSRC:                      /* MOD: the source SELECT chose, on or off (its page's ON/OFF) */
+        G.mod_off ^= (uint8_t)(1u << ui.msrc);
+        ui.set_dirty = 1;
+        app_say(ui.msrc < NLFO ? "LFO" : "MOD ENV", G.mod_off >> ui.msrc & 1u ? "OFF" : "ON");
+        break;
     case FN_MODALL:                      /* every modulation on or off */
         G.mod_all_off ^= 1u;
         ui.set_dirty = 1;
@@ -2540,6 +3478,7 @@ static int fn_on(uint32_t f, uint32_t pg)   /* a switch's state (the key's LED: 
     case FN_K3: return ui.k3_tune;
     case FN_MODON: return mod_bit(pg) >= 0 && !(G.mod_off >> mod_bit(pg) & 1u);
     case FN_MODALL: return !G.mod_all_off;
+    case FN_MODSRC: return !(G.mod_off >> ui.msrc & 1u);
     case FN_HOLD: return G.hold;
     case FN_FREEZE: return G.rfreeze == FRZ_ON;
     case FN_FRZONLY: return G.rfreeze == FRZ_ONLY;
@@ -2623,6 +3562,7 @@ static void key_down(uint32_t k)
             return;
         }
         cur = (uint32_t)sp;
+        ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
         ui.key_oct = o;
         say_splice();
     }
@@ -2669,8 +3609,9 @@ static void key_up(uint32_t k)
     if (reel_split() && ui.key == (int32_t)k) {   /* REEL: back to the splice of the key still held last */
         for (i = j; i-- > 0u;) {
             int32_t o, sp = key_splice(held_order[i], &o);
-            if (sp >= 0 && plat_keys() >> held_order[i] & 1u) {
+            if (sp >= 0 && all_keys() >> held_order[i] & 1u) {
                 cur = (uint32_t)sp;
+                ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
                 ui.key = (int32_t)held_order[i];
                 ui.key_oct = o;
                 note = 12 * (o + G.octave);
@@ -2683,7 +3624,8 @@ static void key_up(uint32_t k)
 
 static void input(void)
 {
-    uint32_t keys = plat_keys(), btn = plat_buttons(), k, now = plat_ms();
+    uint32_t keys = all_keys(), btn = plat_buttons(), k, now = plat_ms();
+    midi_keys_out(plat_keys() | ph_kin);   /* (NOTES OUT: the keys played here, not MIDI's own) */
     int32_t e;
     {   /* the screensaver: anything touched wakes the screen; a button or a knob only that (the keys still play) */
         int moved = (btn & ~ui.btn) != 0;
@@ -2737,7 +3679,8 @@ static void input(void)
             } else if (G.rmode != RM_NEW) {   /* sound on sound: into the current splice from its CURSOR, round and
                                                * round (SOS) or to its end (SOS>END) */
                 uint32_t b0, b1;
-                splice_bounds(cur < nsplice ? cur : 0u, &b0, &b1);
+                cur = shown_sp();        /* (into the splice shown: chosen to record into, it plays now) */
+                splice_bounds(cur, &b0, &b1);
                 if (b1 - b0 >= 220u) {
                     recording = REC_SOS;
                     app_say(G.rmode == RM_SOSEND ? "SOS>END" : "SOS", "");
@@ -2817,6 +3760,10 @@ static void input(void)
             ui.save_t = 0;
             if (!reel_len) {
                 app_say("REEL", "EMPTY");
+            } else if (ph_reel()) {      /* (linked: the phone keeps it, a preset; DONE says how it went) */
+                recording = REC_OFF;
+                ph.save_id = ph_ask(PA_SAVE, 0, 0, 0);
+                app_say("SAVING", "ON PHONE");
             } else if (!ui.saving) {     /* the sound fades out first (app_frame saves, then fades it in) */
                 recording = REC_OFF;     /* (the reel stays as it is now) */
                 fade_to = 0;
@@ -2838,7 +3785,8 @@ static void input(void)
         if (k == EN_SELECT) {            /* within the page: the splice, or the step */
             ui.ask_fn = 0;               /* (another one: a question asked goes) */
             if (PAGES[ui.page].sel == SEL_SPLICE) {
-                cur = (uint32_t)clamp((int32_t)cur + e, 0, (int32_t)nsplice - 1);
+                shown_touch(now);        /* (the settings shown: what plays stays) */
+                ui.shown = clamp(ui.shown + e, 0, (int32_t)nsplice - 1);
                 say_splice();
             } else if (PAGES[ui.page].sel == SEL_TRACK) {   /* the track the SEQ pages edit */
                 char t[8];
@@ -2849,15 +3797,41 @@ static void input(void)
                 int_text((int32_t)ui.track + 1, t);
                 app_say("TRACK", t);
             } else if (PAGES[ui.page].sel == SEL_ROUTE) {   /* K3, K4: route 1 or 2 (EQ: the bands; DELAY: the knobs) */
-                uint32_t nr = ui.page == PG_EQ ? 3u : 2u, r;
+                uint32_t nr = ui.page == PG_MIDI ? NMIDI : ui.page == PG_EQ || ui.page == PG_GLO || (ui.page >= PG_LFO1 && ui.page <= PG_LFO4) ? 3u : 2u, r;
                 r = (uint32_t)clamp((int32_t)ui.route[ui.page] + (e > 0 ? 1 : -1), 0, (int32_t)nr - 1);
                 ui.route[ui.page] = (uint8_t)r;
                 if (ui.page == PG_EQ)
                     app_say("BANDS", r == 0u ? "63 .. 500" : r == 1u ? "1K .. 8K" : "LOW + HIGH");
+                else if (ui.page == PG_GLO)
+                    app_say("KNOBS", r == 0u ? "MIXER" : r == 1u ? "GLOBAL" : "PITCH");
+                else if (ui.page == PG_MIDI) {
+                    char t[16];
+                    t[0] = 0;
+                    text_cat(t, MPART[r][0]);
+                    if (MPART[r][1][0]) {
+                        text_cat(t, " ");
+                        text_cat(t, MPART[r][1]);
+                    }
+                    app_say("MIDI", t);
+                }
                 else if (ui.page == PG_DELAY)
                     app_say("KNOBS", r ? "SKEW COLOR HALO" : "ZONE RATE REPEATS MIX");
+                else if (r == 2u)        /* (an LFO's third: K3 its OFFSET) */
+                    app_say("K3", "OFFSET");
                 else
                     app_say("ROUTE", r ? "2" : "1");
+            } else if (PAGES[ui.page].sel == SEL_MODSRC) {   /* MOD: a route with a target (LFO 1 .. 4, MOD ENV 1
+                                                              * .. 2, two each), the next or the one before */
+                int32_t at = (int32_t)(ui.msrc * 2u + (ui.mr & 1u)), q = at, d = e > 0 ? 1 : -1;
+                char t[24];
+                do
+                    q += d;
+                while (q >= 0 && q < (int32_t)(2u * (NLFO + NMENV)) && !mod_route_tgt((uint32_t)q));
+                if (q >= 0 && q < (int32_t)(2u * (NLFO + NMENV))) {
+                    ui.msrc = (uint8_t)(q / 2), ui.mr = (uint8_t)(q % 2);
+                    mod_route_name((uint32_t)q, t);
+                    app_say(t, G.mod_off >> ui.msrc & 1u ? "OFF" : "ON");
+                }
             } else if (PAGES[ui.page].sel == SEL_BROWSE) {   /* MACRO: a value found, a knob turned takes it */
                 uint32_t n = mb_count();
                 uint8_t mp, mk, mr;
@@ -2969,7 +3943,7 @@ static void input(void)
                 const prm_t *mq = &PAGES[mc->page].k[mc->k];
                 ui.rt_force = mq->rt ? (int8_t)mc->rt : -1;
                 ui.tk_force = mq->tk ? (int8_t)mc->rt : -1;
-                prm_set(mq, prm_get(mq) + (mq->fmt == F_ENUM || mq->fmt == F_ONOFF ? (e > 0 ? 1 : -1) : e));
+                prm_set(mq, prm_get(mq) + (mq->fmt == F_ENUM || mq->fmt == F_ENUMO || mq->fmt == F_ONOFF ? (e > 0 ? 1 : -1) : e));
                 prm_text(mq, v);
                 ui.rt_force = -1;
                 ui.tk_force = -1;
@@ -2984,7 +3958,7 @@ static void input(void)
         }
         if (k == EN_K4 && (ui.page == PG_SPLICE || ui.page == PG_REC) && reel_len) {   /* the CURSOR: where SOS
                                                                                        * starts, heard as it turns */
-            uint32_t a = (uint32_t)(e < 0 ? -e : e), step = 64u, c = cur < nsplice ? cur : 0u, s0, s1, L, at;
+            uint32_t a = (uint32_t)(e < 0 ? -e : e), step = 64u, c = shown_sp(), s0, s1, L, at;
             char t[24];
             step *= a >= 3u ? 64u : a == 2u ? 8u : now - ui.enc_t < 60u ? 4u : 1u;   /* faster turns: further */
             ui.enc_t = now;
@@ -3002,7 +3976,7 @@ static void input(void)
             continue;
         }
         if ((k == EN_K1 || k == EN_K2) && ui.page == PG_SPLICE && reel_len) {   /* the splice's start, or its end */
-            uint32_t a = (uint32_t)(e < 0 ? -e : e), step = 64u, c = cur < nsplice ? cur : 0u, s0, s1, lo, hi, b, at;
+            uint32_t a = (uint32_t)(e < 0 ? -e : e), step = 64u, c = shown_sp(), s0, s1, lo, hi, b, at;
             char t[24];
             step *= a >= 3u ? 64u : a == 2u ? 8u : now - ui.enc_t < 60u ? 4u : 1u;   /* faster turns: further */
             ui.enc_t = now;
@@ -3069,20 +4043,22 @@ static void input(void)
             uint32_t a = (uint32_t)(e < 0 ? -e : e);
             e *= a >= 3u ? 25 : a == 2u ? 8 : now - ui.enc_t < 60u ? 3 : 1;
             ui.enc_t = now;
-        } else if (ui.page == PG_MIXER) {   /* MIXER: a slow detent 1 %, turned fast further (0 .. 100 in a flick) */
+        } else if (ui.page == PG_MIXER || (ui.page == PG_GLO && ui.route[PG_GLO] == 0u)) {   /* MIXER: a slow detent 1 %,
+                                                                                               * fast further */
             uint32_t a = (uint32_t)(e < 0 ? -e : e);
+            ui.mix_t = now ? now : 1u;   /* (GLOBAL: the faders large while the levels turn) */
             e *= a >= 3u ? 4 : a == 2u ? 3 : now - ui.enc_t < 50u ? 2 : 1;
             ui.enc_t = now;
         }
-        if (p->fmt == F_TGT) {           /* a target: the next one offered (steps not played skipped) */
-            int32_t v = prm_get(p), d = e > 0 ? 1 : -1;
+        if (p->fmt == F_TGT) {           /* a target: the next one offered (steps not played skipped; FINE after PITCH) */
+            int32_t q = (int32_t)tgt_pos((uint32_t)prm_get(p)), d = e > 0 ? 1 : -1;
             do
-                v += d;
-            while (v >= 0 && v < (int32_t)NTGT && !tgt_ok((uint32_t)v));
-            if (v >= 0 && v < (int32_t)NTGT)
-                prm_set(p, v);
+                q += d;
+            while (q >= 0 && q < (int32_t)NTGT && !tgt_ok(tgt_at((uint32_t)q)));
+            if (q >= 0 && q < (int32_t)NTGT)
+                prm_set(p, (int32_t)tgt_at((uint32_t)q));
         } else {
-            prm_set(p, prm_get(p) + (p->fmt == F_ENUM || p->fmt == F_ONOFF || p->fmt == F_STEP ? (e > 0 ? 1 : -1) : e));
+            prm_set(p, prm_get(p) + (p->fmt == F_ENUM || p->fmt == F_ENUMO || p->fmt == F_ONOFF || p->fmt == F_STEP ? (e > 0 ? 1 : -1) : e));
         }
         if (ui.step >= *trk_len(ui.track))   /* the step edited stays within the track's sequence */
             ui.step = (uint8_t)(*trk_len(ui.track) ? *trk_len(ui.track) - 1u : 0u);
@@ -3299,6 +4275,7 @@ static int prm_mod(const prm_t *p, int32_t *mv)   /* 1: modulated, *mv where it 
         if (p->rt && o >= offsetof(glob_t, eq) && o < offsetof(glob_t, eq) + NEQ)   /* (an EQ band, by its bank) */
             o += (ui.rt_force >= 0 ? (uint32_t)ui.rt_force : ui.route[prm_page(p)] & 1u) * p->rt;
         tg = o == offsetof(glob_t, gmorph) ? TGT_MORPH : o == offsetof(glob_t, pitch) ? TGT_PITCH
+           : o == offsetof(glob_t, fine) ? TGT_FINE
            : o == offsetof(glob_t, level) ? TGT_LEVEL : o == offsetof(glob_t, drate) ? TGT_DELAY
            : o == offsetof(glob_t, repeats) ? TGT_REPEATS : o == offsetof(glob_t, dmix) ? TGT_DMIX
            : o == offsetof(glob_t, halo) ? TGT_HALO : o == offsetof(glob_t, color) ? TGT_COLOR
@@ -3308,6 +4285,8 @@ static int prm_mod(const prm_t *p, int32_t *mv)   /* 1: modulated, *mv where it 
                ? (o - offsetof(glob_t, eq) < 4u ? TGT_EQLO : TGT_EQHI) : NTGT;
         if (tg == TGT_PITCH)
             k = 12.0f;
+        else if (tg == TGT_FINE)
+            k = 100.0f;                  /* (cents: a full depth's 100) */
         else if (tg == TGT_REPEATS)
             k = 0.5f / 0.011f;
         else if (tg == TGT_EQLO || tg == TGT_EQHI)
@@ -3355,12 +4334,12 @@ static int graph_page(void)
            ui.page == PG_SEQ || ui.page == PG_STEP || ui.page == PG_DELAY || ui.page == PG_REVERB ||
            ui.page == PG_GLO || ui.page == PG_MIXER || is_mpage(ui.page) || ui.page == PG_ARP ||
            ui.page == PG_CHORD || ui.page == PG_SCALE || ui.page == PG_PITCH || ui.page == PG_LOOP ||
-           ui.page == PG_MOD || ui.page == PG_COPY;
+           ui.page == PG_MOD || ui.page == PG_COPY || ui.page == PG_MIDI;
 }
 static int graph_moves(void)             /* (still ones: drawn when something changes) */
 {
     return (ui.page != PG_REVERB && ui.page != PG_MIXER && ui.page != PG_EQ && !is_mpage(ui.page) &&
-            ui.page != PG_CHORD && ui.page != PG_SCALE && ui.page != PG_PITCH) || page_mods();
+            ui.page != PG_CHORD && ui.page != PG_SCALE && ui.page != PG_PITCH && ui.page != PG_MIDI) || page_mods();
 }
 static float lfo_shape(uint32_t shape, float p)   /* the wave at p, -1 .. 1 (S&H: steps, as drawn) */
 {
@@ -3375,6 +4354,11 @@ static float lfo_shape(uint32_t shape, float p)   /* the wave at p, -1 .. 1 (S&H
     }
     default: return fm_sinf(FM_TWO_PI * p);
     }
+}
+static float lfo_wave(uint32_t i, float p)   /* LFO i at p, its OFFSET with it (the engine's: (w + o) / (1 + |o|)) */
+{
+    float w = lfo_shape(G.lfo[i].shape, p), of = (float)G.lfo_off[i] * 0.01f;
+    return (w + of) / (1.0f + fm_fabsf(of));
 }
 static void route_text(const uint8_t *tgt, const int8_t *dep, uint32_t r, char *b)   /* "1 PITCH +40" */
 {
@@ -3486,7 +4470,7 @@ static int32_t step_val(uint32_t st, uint32_t idx, int *own)
 static void steps_draw(void)             /* SEQUENCE, STEP: a column a step: its splice, SPEED, PITCH, SIZE, envelope (its
                                           * own bright, its splice's grey); the one playing lit, the one edited framed */
 {
-    uint32_t len = eng_len_now(ui.track), i;   /* (as modulated: what plays) */
+    uint32_t len = ph_len_now(ui.track), i;   /* (as modulated: what plays) */
     int32_t w = (int32_t)(232u / len), ps = ui.track ? trk_step[ui.track] : seq_step;
     char t[8];
     if (w > 28)
@@ -3665,7 +4649,7 @@ static void helix_lane(uint32_t t, int32_t cy, uint16_t ca, uint16_t cb, uint16_
 #define PANFILL(xx) fm_minf(1.0f, fm_maxf(0.0f, 1.0f + pn * (2.0f * (float)((xx) - x0) / (float)(x1 - x0) - 1.0f)))
     if (t ? G.th[t].mode == TM_SEQ : G.seq_on) {   /* SEQ: a twist a step (its lobes count them), breathing in place;
                                                      * its base pairs in its lobe (a rest: none), the one playing lit */
-        uint32_t len = eng_len_now(t), i;   /* (as modulated: what plays) */
+        uint32_t len = ph_len_now(t), i;   /* (as modulated: what plays) */
         float seg = (float)(x1 - x0) / (float)len, kk = FM_TWO_PI * 0.5f / seg;
         float br = 0.78f + 0.22f * fm_cosf(tp);   /* (breathing) */
         int32_t ps = t ? trk_step[t] : (latched && G.seq_on ? seq_step : -1);
@@ -3702,14 +4686,11 @@ static void helix_lane(uint32_t t, int32_t cy, uint16_t ca, uint16_t cb, uint16_
             splice_bounds((uint32_t)sp, &s0, &s1);
             for (x = x0 + 1; x < x1 && s1 > s0; x += 2) {
                 uint32_t a = s0 + (uint32_t)((uint64_t)(x - x0) * (s1 - s0) / (uint32_t)(x1 - x0));
-                uint32_t b = s0 + (uint32_t)((uint64_t)(x - x0 + 2) * (s1 - s0) / (uint32_t)(x1 - x0)), q, mx = 0;
+                uint32_t b = s0 + (uint32_t)((uint64_t)(x - x0 + 2) * (s1 - s0) / (uint32_t)(x1 - x0)), mx;
                 uint32_t st = (b > a ? b - a : 1u) / 16u + 1u;
                 float lv;
                 int32_t h;
-                for (q = a; q < b && q < reel_len; q += st) {
-                    uint32_t v = (uint32_t)(reel[q] < 0 ? -reel[q] : reel[q]);
-                    mx = v > mx ? v : mx;
-                }
+                mx = wv_peak(a, b, st);
                 lv = (float)mx * (1.6f / 32768.0f);
                 h = (int32_t)(fm_sinf(tp + (float)(x - x0) * k) * (float)amp * (lv > 1.0f ? 1.0f : lv) * PANFILL(x));
                 if (h)
@@ -4051,8 +5032,10 @@ static void mods_draw(void)              /* GLOBAL: what is modulated: each rout
             int32_t x = 4 + (int32_t)(n & 1u) * 118, y = (int32_t)(n >> 1) * 18, w = 110, c, bw;
             float v;
             char m2[8];
-            if (tg == TGT_OFF || tg >= NTGT || !dp || G.mod_off >> (i < NLFO ? i : 4u + i - NLFO) & 1u)
-                continue;            /* (a modulator off: not shown) */
+            uint32_t src = i < NLFO ? i : 4u + i - NLFO;
+            int off = (int)(G.mod_off >> src & 1u), sel = PAGES[ui.page].sel == SEL_MODSRC && i == ui.msrc && r == ui.mr;
+            if (tg == TGT_OFF || tg >= NTGT || !dp)
+                continue;            /* (a modulator off: shown dim, OFF: SELECT + SOURCE turn it on again) */
             t[0] = 0;
             if (i < NLFO) {
                 char m[4] = {'L', (char)('1' + i), ' ', 0};
@@ -4066,9 +5049,18 @@ static void mods_draw(void)              /* GLOBAL: what is modulated: each rout
                 tgt_text(tg, tn);
                 text_cat(t, tn);
             }
-            cv_text(x, y, &FONT_XS, t, C_GRAY);
-            if (tg < TGT_LEN1 && TP[tg][0] < NPAGE) {   /* a value of a page: now (pink), as set (green, its place) */
-                const prm_t *q = &PAGES[TP[tg][0]].k[TP[tg][1]];
+            cv_text(x, y, &FONT_XS, t, sel ? C_WHITE : off ? C_DIM : C_GRAY);
+            if (sel)                     /* (the source SELECT chose: marked) */
+                cv_rect(x - 4, y + 1, 2, 10, C_WHITE);
+            if (off) {
+                cv_text(x + w - text_w(&FONT_XS, "OFF"), y, &FONT_XS, "OFF", RGB(235, 90, 70));
+                cv_rect(x, y + 15, w, 1, C_LINE);
+                n++;
+                continue;
+            }
+            if ((tg < TGT_LEN1 && TP[tg][0] < NPAGE) || tg == TGT_FINE) {   /* a value of a page: now (pink), as set
+                                                                             * (green, its place) */
+                const prm_t *q = tg == TGT_FINE ? &PAGES[PG_GLO].k[1] : &PAGES[TP[tg][0]].k[TP[tg][1]];
                 int32_t mv, set, sp, b0, b1;
                 ui.tk_force = q->tk ? 0 : -1;   /* (PAN: track 1's) */
                 set = prm_get(q);
@@ -4088,7 +5080,7 @@ static void mods_draw(void)              /* GLOBAL: what is modulated: each rout
             }
             signed_text(dp, m2);
             cv_text(x + w - text_w(&FONT_XS, m2), y, &FONT_XS, m2, C_HI);
-            v = i < NLFO ? lfo_shape(G.lfo[i].shape, lfo_phase[i]) : menv_now[i - NLFO];   /* (its source, the whole
+            v = i < NLFO ? lfo_wave(i, lfo_phase[i]) : menv_now[i - NLFO];   /* (its source, the whole
                                                                                          * way: the depth in figures) */
             v = (v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v) * (dp < 0 ? -1.0f : 1.0f);
             c = x + w / 2;
@@ -4110,6 +5102,114 @@ static void mods_draw(void)              /* GLOBAL: what is modulated: each rout
         cv_text(60, 22, &FONT_XS, "NOTHING MODULATED", C_DIM);
         cv_text(40, 38, &FONT_XS, "LFO, MOD ENV: TARGET + DEPTH", C_DIM);
     }
+}
+/* GLOBAL (MIXER, GLOBAL, PITCH in one page): each track a column: its level a fader, and with the PITCH part chosen
+ * (SELECT) its pitch beside it (TAPE: a reel, GRAIN: dots), its TUNE; else the fader the column wide. Its MIXER part
+ * chosen and a level turned: the faders alone, the whole place (1.5 s after the last turn: as before) */
+static void glo_draw(void)
+{
+    uint32_t t;
+    int big = ui.route[PG_GLO] == 0u && ui.mix_t && plat_ms() - ui.mix_t < 1500u, pitch = ui.route[PG_GLO] == 2u;
+    char n[12];
+    for (t = 0; t < NTRACK; t++) {
+        int32_t x = 4 + (int32_t)t * 59, lv = G.th[t].level, k, h;
+        int on = t ? G.th[t].on && G.th[t].mode < NTMODE : 1;
+        int gr = G.pitch_all == PA_GRAIN || (G.pitch_all == PA_TRACKS && G.th[t].pmode == PM_GRAIN);
+        uint16_t fc = on ? (ui.route[PG_GLO] == 0u ? C_HI : C_GRAY) : C_DIM;
+        n[0] = 'T', n[1] = (char)('1' + t), n[2] = 0;
+        cv_text(x, 0, &FONT_XS, n, on ? C_GRAY : C_DIM);
+        int_text(lv, n);
+        text_cat(n, "%");
+        if (big) {                       /* the faders alone: the column wide, the place high */
+            h = lv * 52 / 100;
+            cv_text(x + 52 - text_w(&FONT_B, n), 0, &FONT_B, n, on ? C_WHITE : C_DIM);
+            cv_rect(x + 26, 18, 1, 54, C_LINE);
+            cv_rect(x + 4, 71 - h, 45, h, fc);
+            cv_rect(x, 69 - h, 53, 4, C_WHITE);
+            continue;
+        }
+        cv_text(x + 52 - text_w(&FONT_XS, n), 0, &FONT_XS, n, on ? C_GRAY : C_DIM);
+        h = lv * 54 / 100;
+        if (!pitch) {                    /* the fader, the column wide */
+            cv_rect(x + 26, 16, 1, 56, C_LINE);
+            cv_rect(x + 8, 71 - h, 37, h, fc);
+            cv_rect(x + 2, 69 - h, 49, 3, C_WHITE);
+            continue;
+        }
+        cv_rect(x + 9, 16, 1, 56, C_LINE);   /* the fader, narrow; the pitch beside it */
+        cv_rect(x + 3, 71 - h, 13, h, fc);
+        cv_rect(x, 69 - h, 19, 3, C_WHITE);
+        {
+            int32_t cx = x + 38, cy = 32;
+            if (gr) {
+                for (k = 0; k < 12; k++)
+                    cv_rect(cx - 15 + (k % 4) * 9, cy - 12 + (k / 4) * 9, 4, 4, C_HI);
+            } else {
+                for (k = 0; k < 8; k++) {
+                    float a = (float)k * (FM_TWO_PI / 8.0f);
+                    cv_line(cx, cy, cx + (int32_t)(fm_cosf(a) * 13.0f), cy + (int32_t)(fm_sinf(a) * 13.0f), C_GRAY);
+                }
+                cv_rect(cx - 3, cy - 3, 7, 7, C_HI);
+            }
+            if (G.th[t].tune) {          /* (its TUNE, else its mode) */
+                signed_text(G.th[t].tune, n);
+                text_cat(n, " ST");
+            } else {
+                n[0] = 0;
+                text_cat(n, gr ? "GRAIN" : "TAPE");
+            }
+            cv_text(x + 22, 52, &FONT_XS, n, C_HI);
+        }
+    }
+}
+static void midi_draw(void)              /* MIDI: each part's settings in a row (SELECT's bright), the clock in's tempo */
+{
+    uint32_t r, i;
+    char t[24];
+    for (r = 0; r < NMIDI; r++) {
+        int32_t y = (int32_t)r * 14, x = 78;
+        int sel = ui.route[PG_MIDI] % NMIDI == r;
+        t[0] = 0;
+        text_cat(t, MPART[r][0]);
+        if (MPART[r][1][0]) {
+            text_cat(t, " ");
+            text_cat(t, MPART[r][1]);
+        }
+        cv_text(4, y, &FONT_XS, t, sel ? C_WHITE : C_GRAY);
+        for (i = 0; i < 3u; i++) {       /* its values, the switches as their port's name, lit when on */
+            const prm_t *q = &MIDI_K[r][i];
+            int32_t v;
+            uint16_t c;
+            if (!q->name)
+                continue;
+            v = prm_get(q);
+            if (q->fmt == F_ONOFF) {
+                t[0] = 0;
+                text_cat(t, q->name);
+                c = v ? C_HI : C_DIM;
+            } else {
+                prm_text(q, t);
+                c = sel ? C_WHITE : C_GRAY;
+            }
+            cv_text(x, y, &FONT_XS, t, c);
+            x += text_w(&FONT_XS, t) + 10;
+        }
+    }
+    t[0] = 0;                            /* the clock in: its tempo, or none */
+    if (mclk.run && mclk.per > 0.0f) {
+        int32_t b10 = (int32_t)(600e6f / (mclk.per * 24.0f) * mdiv_k(G.mi_div) + 0.5f);
+        int_text(b10 / 10, t);
+        text_cat(t, ".");
+        {
+            char d[4];
+            int_text(b10 % 10, d);
+            text_cat(t, d);
+        }
+        text_cat(t, " BPM");
+    } else {
+        text_cat(t, G.mi_usb || G.mi_trs ? "NO CLOCK" : "");
+    }
+    cv_text(236 - text_w(&FONT_XS, t), 0, &FONT_XS, t, mclk.run ? C_HI : C_DIM);
 }
 static void mixer_draw(void)             /* MIXER: the tracks' levels, a fader each (a track off: dim) */
 {
@@ -4146,7 +5246,11 @@ static void graph_draw(void)
         macro_draw();
     } else if (ui.page == PG_REVERB) {
         room_draw();
-    } else if (ui.page == PG_GLO || ui.page == PG_MOD) {
+    } else if (ui.page == PG_GLO) {
+        glo_draw();
+    } else if (ui.page == PG_MIDI) {
+        midi_draw();
+    } else if (ui.page == PG_MOD) {
         mods_draw();
     } else if (ui.page == PG_MIXER) {
         mixer_draw();
@@ -4163,13 +5267,13 @@ static void graph_draw(void)
         float ph = lfo_phase[i];
         cv_rect(4, 44, 232, 1, C_LINE);
         for (x = 0; x <= 231u; x += 3u) {
-            int32_t ny = 44 - (int32_t)(lfo_shape(o->shape, (float)x / 232.0f) * 24.0f);
+            int32_t ny = 44 - (int32_t)(lfo_wave(i, (float)x / 232.0f) * 24.0f);
             if (x)                       /* (off: dim) */
                 cv_line(px, py, 4 + (int32_t)x, ny, G.mod_off >> i & 1u || G.mod_all_off ? C_DIM : C_HI);
             px = 4 + (int32_t)x, py = ny;
         }
         {
-            int32_t dx = 4 + (int32_t)(ph * 231.0f), dy = 44 - (int32_t)(lfo_shape(o->shape, ph) * 24.0f);
+            int32_t dx = 4 + (int32_t)(ph * 231.0f), dy = 44 - (int32_t)(lfo_wave(i, ph) * 24.0f);
             cv_rect(dx, 18, 1, 52, C_DIM);
             cv_rect(dx - 2, dy - 2, 5, 5, C_WHITE);
         }
@@ -4193,7 +5297,7 @@ static void graph_draw(void)
         cv_text(124, 24, &FONT_XS, t, ui.route[ui.page] == 1u ? C_WHITE : C_GRAY);
     } else {                             /* the splice's ADSR, or the step's own (else its splice's) */
         uint32_t v[4], q, st = ui.step < NSTEP ? ui.step : 0u;
-        volatile sp_par_t *sp = &splice[cur < nsplice ? cur : 0u].p;
+        volatile sp_par_t *sp = &splice[shown_sp()].p;
         v[0] = sp->att, v[1] = sp->dec, v[2] = sp->sus, v[3] = sp->rel;
         if (ui.page == PG_STEPENV)
             for (q = 0; q < 4u; q++)
@@ -4204,7 +5308,14 @@ static void graph_draw(void)
 }
 
 static uint32_t zoom_t;
+static uint32_t xr_fake, cpu_fake;       /* (the checks: xruns as if late, hook xrun; the CPU as if, cpu98 / cpu77) */
 static uint8_t cap_held;                 /* (the checks: the gene cap held where they set it) */                  /* (another splice chosen: the view out to the whole reel, then in: since) */
+static int32_t zx_at(uint32_t pos, uint32_t v0, float span)   /* (splice_zoom) a place's column: either side of
+                                                                * the view too, kept in reach (a long reel's far end) */
+{
+    float x = (pos >= v0 ? (float)(pos - v0) : -(float)(v0 - pos)) / span;
+    return 4 + (int32_t)(x > 4000.0f ? 4000.0f : x < -4000.0f ? -4000.0f : x);
+}
 #define ZOOM_OUT 180u
 #define ZOOM_MS 480u
 static void splice_zoom(uint32_t s0, uint32_t s1, uint32_t sc, int red, uint32_t now)   /* SPLICE, RECORD: the splice
@@ -4247,19 +5358,17 @@ static void splice_zoom(uint32_t s0, uint32_t s1, uint32_t sc, int red, uint32_t
         v1 = reel_len;
     if (v1 <= v0 + 232u)
         v1 = v0 + 232u;
+    ph_view_want(tv0, tv1 > tv0 + 232u ? tv1 : tv0 + 232u, now ? now : plat_ms());   /* (linked: the phone's, close) */
     span = (float)(v1 - v0) / 232.0f;
     cv_begin(240, 72, C_BLACK);
-#define ZX(pos) (4 + (int32_t)((float)((pos) - v0) / span))
+#define ZX(pos) zx_at((pos), v0, span)
     cv_rect(ZX(s0), 0, ZX(s1) - ZX(s0) + 1, 72, C_LINE);
     for (c = 0; c < 232u; c++) {         /* each column's loudest (a few samples looked at, however far it spans) */
         uint32_t a = v0 + (uint32_t)((float)c * span), b = v0 + (uint32_t)((float)(c + 1u) * span), st, mx = 0, h;
         if (b <= a)
             b = a + 1u;
         st = (b - a) / 24u + 1u;
-        for (i = a; i < b && i < reel_len; i += st) {
-            uint32_t q = (uint32_t)(reel[i] < 0 ? -reel[i] : reel[i]);
-            mx = q > mx ? q : mx;
-        }
+        mx = wv_peak(a, b, st);
         h = mx * 34u / 32768u;
         cv_rect(4 + (int32_t)c, 36 - (int32_t)h, 1, 2 * (int32_t)h + 1,
                 a >= s0 && a < s1 ? (red ? RGB(235, 50, 40) : C_HI) : C_GRAY);
@@ -4290,7 +5399,7 @@ static void draw(void)
 {
     char t[48];                          /* (the longest: the question's bar) */
     const page_t *pg = &PAGES[ui.page];
-    uint32_t i, now = plat_ms(), per = REEL_N / WAVE_W, s0, s1, c, sc = cur < nsplice ? cur : 0u;
+    uint32_t i, now = plat_ms(), per = reel_cap() / WAVE_W, s0, s1, c, sc = shown_sp();
     const int stepview = ui.page == PG_STEP || ui.page == PG_STEPENV;   /* (a step's own values) */
     const int asked = ui.ask_fn && now - ui.ask_t < 5000u;
     const int red = ui.page == PG_SPLICE && (page_fn() == FN_DELETE || (asked && ui.ask_fn == FN_DELETE));
@@ -4353,6 +5462,8 @@ static void draw(void)
         }
         x = cv_text(x + 8, 10, &FONT_XS, arp_recording ? "A-REC" : loop_st == LS_REC ? "L-REC" : loop_st == LS_DUB ? "DUB" : recording == REC_SOS ? "SOS" : recording ? "REC" : latched ? (G.seq_on ? "SEQ" : "PLAY") : sounding ? "KEY" : "STOP",
                 recording ? C_WHITE : latched || sounding ? C_HI : C_DIM);
+        if (ph.on)                       /* (phone mode: linked) */
+            cv_text(x + 6, 10, &FONT_XS, x + 6 + text_w(&FONT_XS, "PHONE") < 150 ? "PHONE" : "PH", C_HI);
         t[0] = 0;
         int_text((int32_t)sc + 1, t);
         text_cat(t, "/");
@@ -4429,7 +5540,49 @@ static void draw(void)
     }
     cv_blit(0, 36);
     }
-    if (band_used && ui.page != PG_COPY && ui.page != PG_TRACKS) {   /* (the band below the graph: theirs, gone) */
+    if (ui.page == PG_GLO) {             /* GLOBAL: its parts below the graph, SELECT's marked: the knobs' row below is its */
+        static const char *const PN[3] = {"1 MIXER", "2 GLOBAL", "3 PITCH"};
+        uint32_t r;
+        cv_begin(240, 32, C_BLACK);
+        for (r = 0; r < 3u; r++) {
+            int32_t x = 2 + (int32_t)r * 79;
+            int sel = ui.route[PG_GLO] == r;
+            if (sel)
+                cv_rect(x, 6, 76, 20, SEL_BG);
+            cv_text(x + 38 - text_w(&FONT_B, PN[r]) / 2, 8, &FONT_B, PN[r], sel ? C_WHITE : C_DIM);
+        }
+        cv_blit(0, 108);
+        band_used = 1;
+    } else if (ui.page == PG_MIDI) {     /* MIDI: its five parts below the graph, SELECT's marked: the knobs' row is its */
+        uint32_t r;
+        cv_begin(240, 32, C_BLACK);
+        for (r = 0; r < NMIDI; r++) {
+            int32_t x = 1 + (int32_t)r * 48;
+            int sel = ui.route[PG_MIDI] % NMIDI == r;
+            if (sel)
+                cv_rect(x, 2, 46, 28, SEL_BG);
+            cv_text(x + 23 - text_w(&FONT_XS, MPART[r][0]) / 2, 5, &FONT_XS, MPART[r][0], sel ? C_WHITE : C_DIM);
+            cv_text(x + 23 - text_w(&FONT_XS, MPART[r][1]) / 2, 17, &FONT_XS, MPART[r][1], sel ? C_WHITE : C_DIM);
+        }
+        cv_blit(0, 108);
+        band_used = 1;
+    } else if (ui.page == PG_DELAY) {    /* DELAY: the other knobs' row (SELECT's other), dim, below the graph */
+        const prm_t *ok = &PAGES[ui.route[PG_DELAY] & 1u ? PG_DELAY : PG_TONE].k[0];
+        cv_begin(240, 32, C_BLACK);
+        for (i = 0; i < 4u; i++) {
+            int32_t x = 4 + (int32_t)i * 59, mv;
+            if (!ok[i].name)
+                continue;
+            cv_text(x, 2, &FONT_XS, ok[i].name, C_DIM);
+            if (prm_mod(&ok[i], &mv))
+                val_text(&ok[i], mv, t);
+            else
+                prm_text(&ok[i], t);
+            cv_text(x, 15, &FONT_B, t, C_GRAY);
+        }
+        cv_blit(0, 108);
+        band_used = 1;
+    } else if (band_used && ui.page != PG_COPY && ui.page != PG_TRACKS) {   /* (the band: theirs, gone) */
         cv_begin(240, 32, C_BLACK);
         cv_blit(0, 108);
         band_used = 0;
@@ -4514,7 +5667,7 @@ static void draw(void)
         prm_text(&PAGES[PG_VOICE].k[0], t);
         cv_text(x + 4, 36, &FONT_XS, t, C_HI);
         cv_text(96, 36, &FONT_XS, "FREE", C_GRAY);
-        secs_text(REEL_N - reel_len, hz, t);
+        secs_text(reel_cap() - reel_len, hz, t);
         cv_text(124, 36, &FONT_XS, t, C_HI);
         cv_text(150, 36, &FONT_XS, "CPU", C_GRAY);   /* the audio's load, of its time */
         int_text((int32_t)plat_cpu_pct(), t);
@@ -4776,13 +5929,13 @@ static void draw_saver(void)
             }
         }
         for (i = 0; i < n; i++) {        /* the clouds */
-            uint32_t s0, s1, k, puffs, per = REEL_N / WAVE_W;
+            uint32_t s0, s1, k, puffs, per = reel_cap() / WAVE_W;
             volatile sp_par_t *p = &splice[i].p;
             float lat = (n > 1u ? -0.75f + 1.5f * (float)i / (float)(n - 1u) : 0.25f) + ((float)p->slide - 50.0f) * 0.003f;
             float spread = 0.09f + 0.002f * (float)p->morph, rbase = 6.0f + 0.08f * (100.0f - (float)p->size);
             int playing = i == (cur < nsplice ? cur : 0u) && sounding;
             splice_bounds(i, &s0, &s1);
-            puffs = 3u + (s1 - s0) * 14u / REEL_N;
+            puffs = 3u + (s1 - s0) / (reel_cap() / 14u);
             puffs = puffs > 9u ? 9u : puffs;
             for (k = 0; k < puffs; k++) {
                 uint32_t col = (s0 + (s1 - s0) * k / puffs) / per;
@@ -4807,12 +5960,16 @@ void app_ui_init(void)
     ui.redraw = 1;
 }
 
+
 void app_frame(void)
 {
     static uint32_t last_draw, last_head, last_len, renders_seen;
     static int32_t last_step = -2;
     uint32_t now = plat_ms();
     input();
+    midi_in(now);                        /* (MIDI in: all of it read, each frame: GLOBAL's MIDI page) */
+    if (plat_cpu_pct() > cpu_hi)
+        cpu_hi = plat_cpu_pct();
     if (ann_on() && ann_where()) {
         char t[64];
         t[0] = 0;
@@ -4825,25 +5982,45 @@ void app_frame(void)
     glide_tick(now);                     /* (values gliding: undo, redo, FLAT, REVERT) */
     if (ui.cp_t)
         copy_fade(now);                  /* (COPY's FADE 3S going) */
-    {   /* the CPU above 95 %: fewer genes at once (the oldest end as they would, no new ones past the cap), so
-         * the sound thins instead of crackling; below 85 % they come back, one every half second */
-        static uint32_t cap_t;
-        uint32_t c = plat_cpu_pct();
+    {   /* the CPU above 95 %, or the sound late (an xrun: a click): fewer genes at once (the oldest end as they
+         * would, no new ones past the cap), so the sound thins instead of crackling; below 85 % and 3 s without a
+         * late one they come back, one every half second, but not to where it was late (the ceiling: what the
+         * cap was then, less 2) until 20 s without one: else each one given back clicks again, one every few
+         * seconds. (The load comes in peaks a reading's average hides: a chord of 4 on every note, GRAIN, the
+         * delay, at 88 .. 95 % with clicks, 2026-12-02) */
+        static uint32_t cap_t, late_t, xr_seen;
+        static uint8_t ceil_ = 16u;
+        uint32_t c = plat_cpu_pct(), xr = plat_xruns() + xr_fake;
+        int late = xr != xr_seen;
+        xr_seen = xr;
+        if (late) {
+            late_t = now ? now : 1u;
+            if (gene_cap > 4u && gene_cap - 2u < ceil_)
+                ceil_ = (uint8_t)(gene_cap - 2u);
+        }
+        if (late_t && now - late_t >= 20000u)
+            ceil_ = 16u;
         if (cap_held) {                  /* (the checks: a cap set, kept) */
-        } else if (c > 95u && now - cap_t >= 100u) {
+        } else if ((c > 95u || late) && now - cap_t >= 100u) {
             cap_t = now;
             if (gene_cap > 4u)
                 gene_cap = (uint8_t)(gene_cap - 2u);
-        } else if (c < 85u && gene_cap < 16u && now - cap_t >= 500u) {
+        } else if (c < 85u && gene_cap < ceil_ && now - cap_t >= 500u && (!late_t || now - late_t >= 3000u)) {
             cap_t = now;
             gene_cap = (uint8_t)(gene_cap + 1u);
         }
     }
-    {   /* the CPU at 75 % or more: shown 2 s at the bottom (its highest), on any page */
-        uint32_t c = plat_cpu_pct();
-        if (c >= 75u) {
-            if (!ui.cpu_until || now >= ui.cpu_until)
-                ui.cpu_v = 0;
+    {   /* the CPU at 90 % or more: shown 2 s at the bottom (its highest of the last 2 s), on any page: near where
+         * the sound may click (at 75 %, a sequence's own 77 % showed it all the time, 2026-12-02). (The window
+         * starts again every 2 s: once it was kept while the CPU stayed high, a peak of 98 % shown on
+         * and on over a sequence at 77 %, 2026-12-02) */
+        uint32_t c = cpu_fake ? cpu_fake : plat_cpu_pct();
+        if (c >= 90u) {
+            if (!ui.cpu_until || now >= ui.cpu_until || now - ui.cpu_w >= 2000u) {
+                if (ui.cpu_v != c)
+                    ui.redraw = 1;
+                ui.cpu_v = 0, ui.cpu_w = now;
+            }
             if (c > ui.cpu_v)
                 ui.cpu_v = c, ui.redraw = 1;
             ui.cpu_until = now + 2000u;
@@ -4854,6 +6031,7 @@ void app_frame(void)
     }
     undo_tick(now, 0);                   /* (a change come to rest: a step back to have) */
     bk_tick(now);                        /* (a backup going out; a restore not coming) */
+    ph_tick(now);                        /* (phone mode: the PINGs, the phone gone) */
     if (ui.rv_t)
         revert_step(now);
     if (ui.saving && (out_fade <= 0.0f || now - ui.saving >= 2000u)) {   /* faded out (or the sound not running) */
@@ -4924,7 +6102,7 @@ void app_frame(void)
     if (recording == REC_SOS) {          /* sound on sound: the splice's columns again, five times a second */
         static uint32_t sos_t;
         if (now - sos_t >= 200u) {
-            uint32_t col = splice[cur < nsplice ? cur : 0u].start / (REEL_N / WAVE_W);
+            uint32_t col = splice[cur < nsplice ? cur : 0u].start / (reel_cap() / WAVE_W);
             sos_t = now;
             if (ui.peaks_to > col)
                 ui.peaks_to = col;
@@ -4964,6 +6142,7 @@ void app_host_reboot(void)               /* the RAM forgotten: the reel and its 
     reel_len = 0;
     nsplice = 1;
     cur = 0;
+    ui.shown = (int32_t)cur;             /* (a splice chosen to play, or the table changed: shown, now) */
     latched = 0;
     recording = REC_OFF;
     ui.peaks_to = 0;
@@ -4971,7 +6150,7 @@ void app_host_reboot(void)               /* the RAM forgotten: the reel and its 
 
 int app_expect(const char *what, int *got)
 {
-    uint32_t c = cur < nsplice ? cur : 0u;
+    uint32_t c = shown_sp();             /* (the splice shown: what SELECT chose, the knobs edit) */
     if (!strcmp(what, "samples"))        /* the reel's length, in samples */
         *got = (int)reel_len;
     else if (!strcmp(what, "len"))       /* the current splice's length, in ms */
@@ -4981,6 +6160,23 @@ int app_expect(const char *what, int *got)
         *got = (int)((float)(s1 - s0) * 1000.0f / rate_hz(splice[c].rate));
     } else if (!strcmp(what, "splices"))
         *got = (int)nsplice;
+    else if (!strcmp(what, "clk_bpm"))   /* MIDI: the clock in's tempo (x DIV), 0 none */
+        *got = mclk.run && mclk.per > 0.0f ? (int)(60e6f / (mclk.per * 24.0f) * mdiv_k(G.mi_div) + 0.5f) : 0;
+    else if (!strcmp(what, "clk_ratio"))   /* MIDI: the followers' tempo over the BPM's, % (0 none) */
+        *got = (int)(clk_ratio * 100.0f + 0.5f);
+    else if (!strcmp(what, "clk_locked")) {   /* MIDI: the followers on the clock's beats (within 0.1 beat) */
+        float e = (float)(mclk.ticks ? mclk.ticks - 1u : 0u) * (1.0f / 24.0f) * mdiv_k(G.mi_div) - clk_beats;
+        *got = mclk.run && clk_ratio > 0.0f && e < 0.1f && e > -0.1f;
+    } else if (!strcmp(what, "clk_out0"))   /* MIDI: the clock ticks sent, counted from 0 again */
+        *got = 0, mclk.n_clk_out = 0;
+    else if (!strcmp(what, "mk_in"))     /* MIDI: the keys notes in hold (bits) */
+        *got = (int)mclk.mk_in;
+    else if (!strcmp(what, "clk_out"))   /* MIDI: clock ticks sent since the last ask */
+        *got = (int)mclk.n_clk_out, mclk.n_clk_out = 0;
+    else if (!strcmp(what, "midi_dropped"))  /* MIDI in read and let go (app_frame) */
+        *got = (int)mclk.n_in;
+    else if (!strcmp(what, "playing_cur"))   /* the splice playing (cur), whichever is shown */
+        *got = (int)cur + 1;
     else if (!strcmp(what, "cur"))
         *got = (int)c + 1;
     else if (!strcmp(what, "playing"))
@@ -5003,6 +6199,42 @@ int app_expect(const char *what, int *got)
         *got = note;
     else if (!strcmp(what, "fade"))      /* the output's fade, in % */
         *got = (int)(out_fade * 100.0f + 0.5f);
+    else if (!strcmp(what, "phone"))     /* phone mode: linked (1) */
+        *got = ph.on;
+    else if (!strcmp(what, "phone_links"))   /* links made since the start */
+        *got = (int)ph.links;
+    else if (!strcmp(what, "phone_pings"))   /* PINGs sent */
+        *got = (int)ph.pings;
+    else if (!strcmp(what, "phone_sets"))    /* SET frames sent */
+        *got = (int)ph.sets;
+    else if (!strcmp(what, "phone_states"))  /* STATE frames taken */
+        *got = (int)ph.states;
+    else if (!strcmp(what, "phone_layouts")) /* 3e: LAYOUT frames taken */
+        *got = (int)ph.layouts;
+    else if (!strcmp(what, "phone_lay"))     /* the phone's table taken */
+        *got = (int)ph.lay;
+    else if (!strcmp(what, "phone_views"))   /* VIEW frames taken */
+        *got = (int)ph.views;
+    else if (!strcmp(what, "phone_asks"))    /* ASK frames sent */
+        *got = (int)ph.asks;
+    else if (!strcmp(what, "phone_ask_id"))  /* the last ASK's id */
+        *got = (int)ph.ask_id;
+    else if (!strcmp(what, "phone_cv"))      /* the close view's columns */
+        *got = (int)phx.cv_cols;
+    else if (!strcmp(what, "phone_dones"))   /* DONE frames taken */
+        *got = (int)ph.dones;
+    else if (!strcmp(what, "phone_mods"))    /* 3f: MOD frames taken */
+        *got = (int)ph.mods;
+    else if (!strcmp(what, "phone_loops"))   /* note loops taken whole */
+        *got = (int)ph.loops;
+    else if (!strcmp(what, "phone_busy"))    /* another phone's HELLOs refused */
+        *got = (int)ph.busy;
+    else if (!strcmp(what, "peaks"))         /* the overview's columns (as far as recorded) */
+        *got = (int)ui.peaks_to;
+    else if (!strcmp(what, "phone_evs"))     /* EVENT frames sent */
+        *got = (int)ph.evs;
+    else if (!strcmp(what, "phone_due"))     /* blocks waiting to go */
+        *got = ph.due != 0;
     else if (!strcmp(what, "saving"))
         *got = ui.saving != 0;
     else if (!strcmp(what, "saver"))
@@ -5039,6 +6271,10 @@ int app_expect(const char *what, int *got)
         *got = (int)(mod_now[TGT_PITCH] * 100.0f);
     else if (!strcmp(what, "mod_size"))
         *got = (int)(mod_now[TGT_SIZE] * 100.0f);
+    else if (!strcmp(what, "mod_fine"))      /* FINE's modulation now, x100 (cents at a full depth's 100) */
+        *got = (int)(mod_now[TGT_FINE] * 100.0f);
+    else if (!strcmp(what, "lfo1_off"))      /* LFO 1's OFFSET */
+        *got = G.lfo_off[0];
     else if (!strcmp(what, "mod_level"))
         *got = (int)(mod_now[TGT_LEVEL] * 100.0f);
     else if (!strcmp(what, "macro1"))    /* MACRO's K1: its page x 10 + its knob (-1 none) */
@@ -5065,6 +6301,18 @@ int app_expect(const char *what, int *got)
         *got = (int)ui.step + 1;
     else if (!strcmp(what, "loop_to"))   /* LOOP's TO (bit t: track t + 1) */
         *got = G.loop_to;
+    else if (!strcmp(what, "cpu98") || !strcmp(what, "cpu92") || !strcmp(what, "cpu77") || !strcmp(what, "cpu0")) {
+        /* (the checks: the CPU's reading as if 98 / 92 / 77 %; cpu0: the real one again) */
+        cpu_fake = what[4] ? (uint32_t)(what[3] - '0') * 10u + (uint32_t)(what[4] - '0') : 0u;
+        cap_held = cpu_fake != 0u;       /* (the guard left alone meanwhile) */
+        *got = (int)cpu_fake;
+    } else if (!strcmp(what, "cpu_shown"))   /* the CPU at the bottom: its figure, 0 none */
+        *got = ui.cpu_until && plat_ms() < ui.cpu_until ? (int)ui.cpu_v : 0;
+    else if (!strcmp(what, "xrun")) {     /* (the checks: the sound late once, as an xrun on the device) */
+        xr_fake++;
+        *got = 1;
+    } else if (!strcmp(what, "gene_cap"))
+        *got = gene_cap;
     else if (!strcmp(what, "cap4")) {     /* (the checks: the genes capped at 4, as the CPU above 95 % would) */
         cap_held = 1;
         gene_cap = 4;
@@ -5169,7 +6417,7 @@ int app_expect(const char *what, int *got)
         uint32_t s0, s1, i;
         uint64_t m = 0;
         splice_bounds(c, &s0, &s1);
-        for (i = s0; i < s1; i++)
+        for (i = s0; i < s1 && i < REEL_N; i++)
             m += (uint32_t)(reel[i] < 0 ? -reel[i] : reel[i]);
         *got = s1 > s0 ? (int)(m / (s1 - s0)) : 0;
     }
@@ -5177,8 +6425,8 @@ int app_expect(const char *what, int *got)
     {
         uint32_t s0, s1, i, m = 0;
         splice_bounds(c, &s0, &s1);
-        for (i = s0; i < s1; i++)
-            m = (uint32_t)(reel[i] < 0 ? -reel[i] : reel[i]) > m ? (uint32_t)(reel[i] < 0 ? -reel[i] : reel[i]) : m;
+        m = wv_peak(s0, s1, 1u);         /* (linked: the phone's, from its views) */
+        (void)i;
         *got = (int)m;
     }
     else if (!strcmp(what, "sound"))     /* the output in the last block read: 1 = louder than -40 dBFS */

@@ -1,0 +1,13 @@
+# MIDI in that REEL-1 doesn't play (a clock, Start/Stop, notes) is read and let go each frame: the platform's queue
+# never fills, so the computer's USB-MIDI (SysEx: the phone link, the backup, the installer) is never held back
+#   app/build/host/reel_host app/tests/midiin.txt app/build/host
+wait 300
+midi FA
+midi F8
+midi F8
+midi F8
+midi 90 3C 64
+midi 80 3C 00
+midi FC
+wait 100
+expect midi_dropped 7
