@@ -3,9 +3,9 @@
 A tape-reel sampler for the M-VAVE FM-1, after the idea of a microsound reel: audio from a phone or computer, played
 into the FM-1 over USB, is recorded into a reel, cut into splices and played back as overlapping genes, on four tracks
 that can drift apart. New in 5.0: a **MIDI page** (clock in and out, tracks that follow it, notes in and out, over USB
-and the TRS jack) and, as a beta, **phone mode**. A web page runs REEL-1's own sound engine (the same code)
-on a phone or computer with a reel of three minutes, and the FM-1 becomes its controls and its screen, with the sound
-coming out of the FM-1. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a git submodule, with
+and the TRS jack) and, as a beta, **phone mode**: a web page, **https://rubenbass.github.io/fm1-reel1/**, runs
+REEL-1's own sound engine (the same code) on a phone or computer with a reel of three minutes, and the FM-1 becomes
+its controls and its screen, with the sound coming out of the FM-1 ([how](#phone-mode-beta)). Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a git submodule, with
 felucca-bsp inside).
 
 ![REEL-1](docs/card.png)
@@ -80,8 +80,8 @@ loads WAV files and keeps presets. The FM-1 is its controls and its screen: knob
 meters all work as usual, and the page's sound plays out of the FM-1. Unlink, and the FM-1 is exactly as it was: its
 own reel, its own saved settings.
 
-**What you need:** REEL-1 5.0 on the FM-1, and the page **https://rubenbass.github.io/fm1-reel1/** in a browser with
-Web MIDI:
+**What you need:** REEL-1 5.0 on the FM-1 (the page and the firmware go together: with 4.x it doesn't link), and the
+page **https://rubenbass.github.io/fm1-reel1/** in a browser with Web MIDI:
 - a computer or an Android phone: Chrome or Edge;
 - an iPhone: [MIDIWeb Browser](https://apps.apple.com/app/midiweb-browser/id6757226617) (free; Safari has no Web
   MIDI).
